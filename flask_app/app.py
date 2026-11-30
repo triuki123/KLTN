@@ -2537,6 +2537,51 @@ def admin_toggle_customer_status(customer_id):
     finally:
         con.close()
 
+@app.get("/openapi.json")
+def openapi_spec():
+    """Auto-generated OpenAPI 3.0 spec for all /api/* routes."""
+    paths = {}
+    for rule in sorted(app.url_map.iter_rules(), key=lambda r: r.rule):
+        if not rule.rule.startswith("/api/"):
+            continue
+        oa_path = re.sub(r"<(?:[^:>]+:)?([^>]+)>", r"{\1}", rule.rule)
+        tag = rule.rule.split("/")[2] if len(rule.rule.split("/")) > 2 else "general"
+        methods = [m for m in rule.methods if m not in ("HEAD", "OPTIONS")]
+        view_fn = app.view_functions.get(rule.endpoint)
+        summary = (view_fn.__doc__ or rule.endpoint.replace("_", " ")).strip().splitlines()[0]
+        params = [{"name": p, "in": "path", "required": True, "schema": {"type": "string"}}
+                  for p in re.findall(r"\{([^}]+)\}", oa_path)]
+        item = paths.setdefault(oa_path, {})
+        for m in methods:
+            op = {"tags": [tag], "summary": summary, "responses": {"200": {"description": "Success"}}}
+            if params:
+                op["parameters"] = params
+            item[m.lower()] = op
+    return jsonify({
+        "openapi": "3.0.3",
+        "info": {"title": "Trạm Sách API", "version": "1.0.0", "description": "Danh sách toàn bộ API của hệ thống Trạm Sách"},
+        "paths": paths,
+    })
+
+@app.get("/docs")
+def swagger_docs():
+    """Render Swagger UI for /openapi.json."""
+    return """<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Trạm Sách · API Docs</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+</head>
+<body style="margin:0">
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    SwaggerUIBundle({ url: '/openapi.json', dom_id: '#swagger-ui', deepLinking: true });
+  </script>
+</body>
+</html>"""
+
 if __name__ == "__main__":
     import socket
     port = int(os.getenv("PORT", 3000))
