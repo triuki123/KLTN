@@ -193,7 +193,8 @@
 
   {% if page == 'cart' %}<script src="{{ url_for('static', filename='js/cart-summary.js') }}?v=20261007-001"></script>{% endif %}
 
-  {% if page == 'orders' %}<script src="{{ url_for('static', filename='js/orders-workflow.js') }}?v=20260915-300"></script>{% endif %}
+  {% if page == 'orders' %}<script src="{{ url_for('static', filename='js/orders-workflow.js') }}?v=20260915-300"></script>{% endif %}
+  {% if page != 'admin' %}<script src="https://seasonaloverlayslibrary.stuxapis.net/seasonal-overlays-library.js" defer></script><script>window.addEventListener("DOMContentLoaded",()=>{if(window.SeasonalOverlays?.start){window.SeasonalOverlays.start("auto",{infinite:true});}});</script>{% endif %}
 
 {% endif %}
 
