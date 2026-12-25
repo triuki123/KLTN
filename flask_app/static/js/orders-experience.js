@@ -15,7 +15,8 @@
     PREPARING: ['Đang chuẩn bị', 'shipping'],
     SHIPPING: ['Đang giao hàng', 'shipping'],
     COMPLETED: ['Đã giao thành công', 'done'],
-    CANCELLED: ['Đã hủy', 'cancelled']
+    CANCELLED: ['Đã hủy', 'cancelled'],
+    PAID: ['Đã thanh toán', 'done']
   };
 
   const cover = item => item.cover_url
@@ -90,6 +91,10 @@
 
   const orderMarkup = order => {
     const info = statuses[order.status] || [order.status, ''];
+    const detailId = `order-detail-${Number(order.id)}`;
+    const history = (order.history || []).map(entry => `
+      <li><span>${esc((statuses[entry.status] || [entry.status])[0])}</span><time>${new Date(entry.created_at).toLocaleString('vi-VN')}</time>${entry.note ? `<small>${esc(entry.note)}</small>` : ''}</li>
+    `).join('');
     const reorder = order.status === 'COMPLETED'
       ? `<button class="btn-brand reorder" data-items="${encodeURIComponent(JSON.stringify(order.items || []))}">Đặt lại đơn này</button>`
       : '';
@@ -127,10 +132,33 @@
             </p>
           </div>
           <div class="order-actions">
+            <button type="button" class="pill light order-detail-toggle" aria-expanded="false" aria-controls="${detailId}">Xem chi tiết đơn hàng</button>
             ${cancel}
             ${reorder}
           </div>
         </footer>
+        <div class="customer-order-detail" id="${detailId}" hidden>
+          <section>
+            <h4>Thông tin đơn hàng</h4>
+            <p><b>Người nhận:</b> ${esc(order.recipient_name || 'Chưa cập nhật')}</p>
+            <p><b>Số điện thoại:</b> ${esc(order.recipient_phone || 'Chưa cập nhật')}</p>
+            <p><b>Địa chỉ giao:</b> ${esc(order.shipping_address || 'Chưa cập nhật')}</p>
+            <p><b>Thanh toán:</b> ${order.payment_status === 'PAID' ? 'Đã thanh toán' : order.payment_status === 'REFUNDED' ? 'Đã hoàn tiền' : 'Chưa thanh toán'}</p>
+            ${order.tracking_code ? `<p><b>Mã vận đơn:</b> ${esc(order.tracking_code)}</p>` : ''}
+            <h4>Lịch sử xử lý</h4>
+            <ol class="customer-order-history">${history || '<li>Chưa có cập nhật.</li>'}</ol>
+          </section>
+          <section>
+            <h4>Chi tiết thanh toán</h4>
+            <div class="customer-finance">
+              <span>Tạm tính <b>${money(order.subtotal)}</b></span>
+              ${order.coupon_code ? `<span>Mã ưu đãi <b>${esc(order.coupon_code)}</b></span>` : ''}
+              ${Number(order.discount_amount) ? `<span>Giảm giá <b>−${money(order.discount_amount)}</b></span>` : ''}
+              <span>Vận chuyển <b>${Number(order.shipping_fee) ? money(order.shipping_fee) : 'Miễn phí'}</b></span>
+              <strong>Tổng thanh toán <b>${money(order.total_amount)}</b></strong>
+            </div>
+          </section>
+        </div>
       </article>
     `;
   };
@@ -204,6 +232,17 @@
           if (window.toast) window.toast({ title: 'Không thể đặt lại đơn', message: error.message, kind: 'error' });
           else alert(error.message);
         });
+      });
+
+      root.querySelectorAll('.order-detail-toggle').forEach(button => {
+        button.onclick = () => {
+          const detail = document.getElementById(button.getAttribute('aria-controls'));
+          if (!detail) return;
+          const open = detail.hidden;
+          detail.hidden = !open;
+          button.setAttribute('aria-expanded', String(open));
+          button.textContent = open ? 'Ẩn chi tiết đơn hàng' : 'Xem chi tiết đơn hàng';
+        };
       });
 
       root.querySelectorAll('.cancel-order').forEach(button => {

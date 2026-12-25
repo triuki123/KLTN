@@ -547,11 +547,13 @@
         const coverEl = book.querySelector('.book-card-cover-wrap img, .book-card-cover-wrap .cover-placeholder');
         if (coverEl) window.flyToCart(coverEl);
       }
-      const response = await fetch('/api/items/cart', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workId: book.dataset.workId, selected: buyNow }) });
+      const response = await fetch('/api/items/cart', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workId: book.dataset.workId, quantity: 1, selected: buyNow, replaceExistingQuantity: buyNow }) });
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) throw new Error(`Máy chủ trả về lỗi HTTP ${response.status} tại /api/items/cart. Vui lòng tải lại trang và thử lại.`);
       const payload = await response.json();
       if (response.status === 401) return location.assign(`/login?next=${encodeURIComponent(buyNow ? '/checkout' : '/')}`);
       if (!response.ok || !payload.success) throw new Error(payload.message || 'Không thể thêm vào giỏ hàng');
-      if (buyNow) return location.assign('/checkout');
+      if (buyNow) return location.assign('/checkout?buyNow=' + encodeURIComponent(book.dataset.workId));
       toast.innerHTML = `<b>Đã thêm vào giỏ hàng</b><span>${esc(book.dataset.title)}</span><a href="/cart">Xem giỏ hàng →</a>`;
       window.setTimeout(() => { toast.textContent = ''; }, 3200);
     } catch (error) {

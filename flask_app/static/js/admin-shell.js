@@ -790,19 +790,31 @@
     const discountLabel=row=>row.discount_type==='FREE_SHIPPING'?'Miễn phí vận chuyển':row.discount_type==='PERCENT'?`${row.discount_value}%`:money(row.discount_value);
     layout(`<span class="eyebrow">Quản trị / Khuyến mãi</span><h1 class="page-title">Mã giảm giá</h1><form id="coupon-form" class="panel form-card mb-4"><div class="coupon-form-head"><div><h3 id="coupon-form-title">Tạo mã giảm giá</h3><p id="coupon-form-subtitle">Thiết lập ưu đãi và những sản phẩm được áp dụng.</p></div><span id="coupon-edit-badge" hidden>Đang chỉnh sửa</span></div><div class="row"><label class="col-md-3">Mã *<input name="code" required></label><label class="col-md-5">Tên chương trình *<input name="name" required></label><label class="col-md-2">Loại<select name="discountType"><option value="PERCENT">Phần trăm</option><option value="FIXED">Số tiền</option></select></label><label class="col-md-2">Giá trị *<input name="discountValue" type="number" min="1" required></label><label class="col-md-3">Giảm tối đa<input name="maximumDiscount" type="number" min="0"></label><label class="col-md-3">Đơn tối thiểu<input name="minimumOrder" type="number" min="0" value="0"></label><label class="col-md-2">Tổng lượt dùng<input name="usageLimit" type="number" min="1"></label><label class="col-md-2">Lượt / khách<input name="usagePerCustomer" type="number" min="1" value="1"></label><label class="col-md-3">Bắt đầu *<input name="startsAt" type="datetime-local" required></label><label class="col-md-3">Kết thúc *<input name="endsAt" type="datetime-local" required></label><label class="col-12">Sản phẩm được áp dụng *<select name="workIds" multiple size="7" required>${books.map(book=>`<option value="${esc(book.work_id)}">${esc(book.title)} — ${esc(book.authors)}</option>`).join('')}</select><small>Giữ Ctrl để chọn nhiều sản phẩm.</small></label></div><div id="coupon-form-message"></div><div class="coupon-form-actions"><button id="coupon-submit" class="btn-brand">+ Tạo mã giảm giá</button><button id="coupon-cancel-edit" type="button" class="pill light" hidden>Hủy chỉnh sửa</button></div></form><div class="panel table-responsive"><table class="admin-table coupon-admin-table"><tr><th>Mã</th><th>Chương trình</th><th>Sản phẩm áp dụng</th><th>Mức giảm</th><th>Đơn tối thiểu</th><th>Đã dùng</th><th>Trạng thái</th><th>Thao tác</th></tr>${rows.map(row=>`<tr><td><b>${esc(row.code)}</b></td><td>${esc(row.name)}</td><td><small>${esc(row.product_names||'Chưa chọn sản phẩm')}</small></td><td>${discountLabel(row)}</td><td>${money(row.minimum_order)}</td><td>${row.used_count}${row.usage_limit?` / ${row.usage_limit}`:''}</td><td><span class="coupon-status ${row.status==='ACTIVE'?'active':'inactive'}">${row.status==='ACTIVE'?'Đang bật':'Đã tắt'}</span></td><td><div class="coupon-row-actions"><button class="coupon-action coupon-edit" type="button" data-id="${row.id}">Chỉnh sửa</button><button class="coupon-action coupon-toggle" type="button" data-id="${row.id}" data-status="${row.status}">${row.status==='ACTIVE'?'Tắt mã':'Bật mã'}</button><button class="coupon-action danger coupon-delete" type="button" data-id="${row.id}" data-code="${esc(row.code)}">Xóa</button></div></td></tr>`).join('')}</table>${rows.length?'':'<p class="p-4">Chưa có mã giảm giá.</p>'}</div>`);
     const form=document.querySelector('#coupon-form'),formTitle=document.querySelector('#coupon-form-title'),formSubtitle=document.querySelector('#coupon-form-subtitle'),editBadge=document.querySelector('#coupon-edit-badge'),submitButton=document.querySelector('#coupon-submit'),cancelButton=document.querySelector('#coupon-cancel-edit');
+    formSubtitle.textContent='Nhập mã khách sẽ sử dụng, mức ưu đãi, thời hạn và chọn sách được áp dụng.';
+    const explainField=(name,label,hint,placeholder)=>{const input=form.elements[name],wrapper=input?.closest('label');if(!wrapper)return;wrapper.childNodes[0].textContent=label;if(placeholder)input.placeholder=placeholder;if(hint){const small=document.createElement('small');small.textContent=hint;input.after(small)}};
+    explainField('code','Mã khách nhập *','Ví dụ: SACH10. Khách nhập mã này khi thanh toán.','SACH10');
+    explainField('name','Tên chương trình *','Tên để quản trị viên nhận biết ưu đãi.','Giảm giá sách cuối tuần');
+    explainField('discountType','Cách giảm giá','Chọn giảm theo phần trăm hoặc số tiền cố định.');
+    explainField('minimumOrder','Giá trị đơn tối thiểu (VNĐ)','Để 0 nếu không yêu cầu mức đơn tối thiểu.');
+    explainField('usageLimit','Tổng số lần mã được sử dụng','Để trống nếu không giới hạn số lần dùng.');
+    explainField('usagePerCustomer','Số lần mỗi khách được dùng','Ví dụ: 1 nghĩa là mỗi khách chỉ dùng mã một lần.');
+    const discountInput=form.elements.discountValue;
+    const updateDiscountLabel=()=>{const percent=form.elements.discountType.value==='PERCENT';discountInput.closest('label').childNodes[0].textContent=percent?'Mức giảm (%) *':'Số tiền giảm (VNĐ) *';discountInput.placeholder=percent?'Ví dụ: 10':'Ví dụ: 30000';discountInput.max=percent?'100':''};
+    form.elements.discountType.addEventListener('change',updateDiscountLabel);
+    updateDiscountLabel();
     let editingId=null,startControl=null,endControl=null;
     const dateTimeLocal=value=>value?String(value).replace(' ','T').slice(0,16):'';
     const localDateTimeValue=date=>{const shifted=new Date(date.getTime()-date.getTimezoneOffset()*60000);return shifted.toISOString().slice(0,16)};
     const createDateControl=(name,label)=>{const hidden=form.elements[name],host=hidden.closest('label');hidden.type='hidden';hidden.required=false;host.classList.add('coupon-date-host');host.childNodes[0].textContent=`${label} *`;const shell=document.createElement('div');shell.className='coupon-datetime-fields';shell.innerHTML='<label><span>Ngày</span><input type="date" required></label><label><span>Giờ</span><input type="time" step="300" required></label>';hidden.after(shell);const dateInput=shell.querySelector('input[type="date"]'),timeInput=shell.querySelector('input[type="time"]');const sync=()=>{hidden.value=dateInput.value&&timeInput.value?`${dateInput.value}T${timeInput.value}`:'';return hidden.value};dateInput.addEventListener('input',sync);timeInput.addEventListener('input',sync);return{set(value){const normalized=dateTimeLocal(value);hidden.value=normalized;dateInput.value=normalized.slice(0,10);timeInput.value=normalized.slice(11,16)||'00:00'},value:sync}};
     const setSelectedProducts=ids=>{const selected=new Set(ids);[...form.elements.workIds.options].forEach(option=>option.selected=selected.has(option.value));document.querySelectorAll('.coupon-picker-item input[type="checkbox"]').forEach(input=>{input.checked=selected.has(input.value);input.dispatchEvent(new Event('change',{bubbles:true}))})};
     const setDefaultDates=(days=7)=>{const start=new Date(),end=new Date(start);start.setMinutes(Math.ceil(start.getMinutes()/5)*5,0,0);end.setDate(end.getDate()+days);startControl?.set(localDateTimeValue(start));endControl?.set(localDateTimeValue(end))};
-    const resetForm=()=>{editingId=null;form.reset();form.elements.minimumOrder.value=0;form.elements.usagePerCustomer.value=1;setSelectedProducts([]);setDefaultDates();formTitle.textContent='Tạo mã giảm giá';formSubtitle.textContent='Thiết lập ưu đãi và những sản phẩm được áp dụng.';editBadge.hidden=true;cancelButton.hidden=true;submitButton.textContent='+ Tạo mã giảm giá';document.querySelector('#coupon-form-message').textContent='';form.elements.discountType.dispatchEvent(new Event('change',{bubbles:true}))};
+    const resetForm=()=>{editingId=null;form.reset();form.elements.minimumOrder.value=0;form.elements.usagePerCustomer.value=1;setSelectedProducts([]);setDefaultDates();formTitle.textContent='Tạo mã giảm giá';formSubtitle.textContent='Nhập mã khách sẽ sử dụng, mức ưu đãi, thời hạn và chọn sách được áp dụng.';editBadge.hidden=true;cancelButton.hidden=true;submitButton.textContent='+ Tạo mã giảm giá';document.querySelector('#coupon-form-message').textContent='';form.elements.discountType.dispatchEvent(new Event('change',{bubbles:true}))};
     startControl=createDateControl('startsAt','Bắt đầu');endControl=createDateControl('endsAt','Kết thúc');
     const dateShortcuts=document.createElement('div');dateShortcuts.className='coupon-date-shortcuts';dateShortcuts.innerHTML='<span>Thiết lập nhanh:</span><button type="button" data-now>Bắt đầu ngay</button><button type="button" data-days="7">7 ngày</button><button type="button" data-days="30">30 ngày</button><button type="button" data-days="90">90 ngày</button>';const dateHosts=form.querySelectorAll('.coupon-date-host');dateHosts[dateHosts.length-1].after(dateShortcuts);const roundedNow=()=>{const now=new Date();now.setMinutes(Math.ceil(now.getMinutes()/5)*5,0,0);return now};dateShortcuts.querySelector('[data-now]').onclick=()=>{const now=roundedNow();startControl.set(localDateTimeValue(now));dateShortcuts.querySelectorAll('[data-days]').forEach(item=>item.classList.remove('active'))};dateShortcuts.querySelectorAll('[data-days]').forEach(button=>button.onclick=()=>{const start=roundedNow(),end=new Date(start);end.setDate(end.getDate()+Number(button.dataset.days));startControl.set(localDateTimeValue(start));endControl.set(localDateTimeValue(end));dateShortcuts.querySelectorAll('[data-days]').forEach(item=>item.classList.toggle('active',item===button))});setDefaultDates();
     const maximumInput=document.querySelector('#coupon-form [name="maximumDiscount"]');
-    if(maximumInput){maximumInput.placeholder='Ví dụ: 30000';maximumInput.closest('label').childNodes[0].textContent='Giảm tối đa (VNĐ)';maximumInput.insertAdjacentHTML('afterend','<small>Để trống nếu mã phần trăm không giới hạn số tiền giảm.</small>')}
+    if(maximumInput){maximumInput.placeholder='Ví dụ: 30000';maximumInput.closest('label').childNodes[0].textContent='Số tiền giảm tối đa (VNĐ)';maximumInput.insertAdjacentHTML('afterend','<small>Chỉ dùng cho mã giảm theo %. Để trống nếu không giới hạn.</small>')}
     const minimumInput=document.querySelector('#coupon-form [name="minimumOrder"]');
-    if(minimumInput)minimumInput.closest('label').childNodes[0].textContent='Đơn tối thiểu (VNĐ)';
+    if(minimumInput)minimumInput.closest('label').childNodes[0].textContent='Giá trị đơn tối thiểu (VNĐ)';
     form.onsubmit=async event=>{event.preventDefault();const wasEditing=Boolean(editingId),scrollPosition=window.scrollY;startControl.value();endControl.value();const data=Object.fromEntries(new FormData(form));data.workIds=[...form.elements.workIds.selectedOptions].map(option=>option.value);const current=rows.find(row=>Number(row.id)===Number(editingId));if(current)data.status=current.status;if(!data.startsAt||!data.endsAt)return showAdminPopup('Thiếu thời gian','Vui lòng chọn đầy đủ ngày và giờ bắt đầu, kết thúc.');if(new Date(data.endsAt)<=new Date(data.startsAt))return showAdminPopup('Thời gian chưa hợp lệ','Thời gian kết thúc phải sau thời gian bắt đầu.');if(!data.workIds.length)return showAdminPopup('Chưa chọn sản phẩm','Vui lòng chọn ít nhất một sản phẩm áp dụng mã giảm giá.');try{submitButton.disabled=true;submitButton.textContent='Đang lưu…';await api(editingId?`/api/admin/coupons/${editingId}`:'/api/admin/data/coupons',{method:editingId?'PATCH':'POST',body:JSON.stringify(data)});await coupons();requestAnimationFrame(()=>window.scrollTo({top:scrollPosition,behavior:'auto'}));showAdminPopup('Đã lưu thành công',wasEditing?'Thông tin mã giảm giá đã được cập nhật.':'Mã giảm giá mới đã được tạo.','success')}catch(error){showAdminPopup('Không thể lưu mã giảm giá',error.message);submitButton.disabled=false;submitButton.textContent=wasEditing?'Lưu thay đổi':'+ Tạo mã giảm giá'}};
     cancelButton.onclick=resetForm;
     document.querySelectorAll('.coupon-edit').forEach(button=>button.onclick=()=>{const row=rows.find(item=>Number(item.id)===Number(button.dataset.id));if(!row)return;editingId=row.id;form.elements.code.value=row.code||'';form.elements.name.value=row.name||'';form.elements.discountType.value=row.discount_type||'PERCENT';form.elements.discountValue.value=row.discount_type==='FREE_SHIPPING'?'':row.discount_value||'';form.elements.maximumDiscount.value=row.maximum_discount??'';form.elements.minimumOrder.value=row.minimum_order??0;form.elements.usageLimit.value=row.usage_limit??'';form.elements.usagePerCustomer.value=row.usage_per_customer??1;startControl.set(row.starts_at);endControl.set(row.ends_at);setSelectedProducts(String(row.work_ids||'').split(',').filter(Boolean));form.elements.discountType.dispatchEvent(new Event('change',{bubbles:true}));formTitle.textContent=`Chỉnh sửa mã ${row.code}`;formSubtitle.textContent='Bạn có thể đổi ưu đãi, thời hạn và chọn lại sản phẩm áp dụng.';editBadge.hidden=false;cancelButton.hidden=false;submitButton.textContent='Lưu thay đổi';form.scrollIntoView({behavior:'smooth',block:'start'});form.elements.name.focus()});
@@ -817,11 +829,11 @@
   }
 
   async function generic() {
-    const special=['inventory','history'].includes(module);
-    const rows=await api(special?`/api/admin/${module}`:`/api/admin/data/${module}`);
+    const special=['inventory','history'].includes(currentModule);
+    const rows=await api(special?`/api/admin/${currentModule}`:`/api/admin/data/${currentModule}`);
     const columns=rows.length?Object.keys(rows[0]).slice(0,8):[];
-    const product=['categories','authors','publishers','inventory','imports','suppliers','history'].includes(module);
-    layout(`<span class="eyebrow">Qu\u1ea3n tr\u1ecb</span><h1 class="page-title">${titles[module]||module}</h1>${product?bookTools:''}<div class="panel table-responsive"><table class="admin-table"><tr>${columns.map(column=>`<th>${esc(column.replaceAll('_',' '))}</th>`).join('')}</tr>${rows.map(row=>`<tr>${columns.map(column=>`<td>${esc(row[column])}</td>`).join('')}</tr>`).join('')}</table>${rows.length?'':'<p class="p-4">Ch\u01b0a c\u00f3 d\u1eef li\u1ec7u.</p>'}</div>`);
+    const product=['categories','authors','publishers','inventory','imports','suppliers','history'].includes(currentModule);
+    layout(`<span class="eyebrow">Qu\u1ea3n tr\u1ecb</span><h1 class="page-title">${titles[currentModule]||currentModule}</h1>${product?bookTools:''}<div class="panel table-responsive"><table class="admin-table"><tr>${columns.map(column=>`<th>${esc(column.replaceAll('_',' '))}</th>`).join('')}</tr>${rows.map(row=>`<tr>${columns.map(column=>`<td>${esc(row[column])}</td>`).join('')}</tr>`).join('')}</table>${rows.length?'':'<p class="p-4">Ch\u01b0a c\u00f3 d\u1eef li\u1ec7u.</p>'}</div>`);
   }
   async function dashboard() {
     let stats = null;
@@ -1944,4 +1956,111 @@
     }
   }
   boot();
+
+  // Dynamic VietQR / Custom QR configuration panel inside /admin/account
+  async function injectPaymentQrPanel() {
+    if (currentModule !== 'account') return;
+    const viewEl = root.querySelector('#admin-view');
+    if (!viewEl || viewEl.querySelector('#admin-qr-config-card')) return;
+    let cfg = { bankCode: 'MB', bankName: 'MB Bank (Ngân hàng Quân Đội)', accountNumber: '0987654321', accountName: 'TRAM SACH KLTN', customQrUrl: '' };
+    try { cfg = await api('/api/payment-config'); } catch (_) {}
+    const banks = [
+      ['MB', 'MB Bank (Ngân hàng Quân Đội)'],
+      ['VCB', 'Vietcombank'],
+      ['TCB', 'Techcombank'],
+      ['ACB', 'ACB (Ngân hàng Á Châu)'],
+      ['BIDV', 'BIDV'],
+      ['ICB', 'VietinBank'],
+      ['VPB', 'VPBank'],
+      ['TPB', 'TPBank'],
+      ['MSB', 'MSB'],
+      ['OCB', 'OCB']
+    ];
+    const bankOpts = banks.map(([code, label]) => `<option value="${code}" ${cfg.bankCode === code ? 'selected' : ''}>${code} - ${label}</option>`).join('');
+    const card = document.createElement('section');
+    card.id = 'admin-qr-config-card';
+    card.className = 'panel form-card';
+    card.style.marginTop = '24px';
+    card.innerHTML = `
+      <h3 style="margin:0 0 8px;">Cấu hình QR Thanh toán (VietQR)</h3>
+      <p style="margin:0 0 18px;color:#5a6b63;font-size:13px;">Chọn ngân hàng, nhập số tài khoản hoặc tải ảnh QR riêng. Mã QR xem trước cập nhật tự động.</p>
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:24px;align-items:start;">
+        <form id="admin-qr-config-form" class="row g-3">
+          <label class="col-md-5">Ngân hàng<select name="bankCode">${bankOpts}</select></label>
+          <label class="col-md-7">Tên ngân hàng hiển thị<input name="bankName" value="${esc(cfg.bankName || '')}" placeholder="MB Bank (Ngân hàng Quân Đội)"></label>
+          <label class="col-md-6">Số tài khoản<input name="accountNumber" value="${esc(cfg.accountNumber || '')}" required></label>
+          <label class="col-md-6">Tên chủ tài khoản (không dấu)<input name="accountName" value="${esc(cfg.accountName || '')}" required></label>
+          <label class="col-md-8">Link ảnh QR riêng (tùy chọn)<input name="customQrUrl" value="${esc(cfg.customQrUrl || '')}" placeholder="Để trống nếu dùng VietQR tự động"></label>
+          <label class="col-md-4">Tải ảnh QR từ máy<input type="file" id="admin-qr-file-input" accept="image/*" style="padding:7px;"></label>
+          <div class="col-12" style="display:flex;align-items:center;gap:12px;">
+            <button type="submit" class="btn-brand">Lưu cấu hình QR</button>
+            <span id="admin-qr-save-msg" style="font-size:13px;font-weight:600;"></span>
+          </div>
+        </form>
+        <div style="text-align:center;padding:14px;border:1px solid rgba(31,61,46,0.12);border-radius:14px;background:#fafaf7;">
+          <div style="font-size:12px;font-weight:700;color:#1F3D2E;margin-bottom:8px;">Xem trước mã QR (10.000đ)</div>
+          <img id="admin-qr-preview-img" src="" alt="QR Preview" style="width:180px;height:auto;border-radius:10px;background:#fff;border:1px solid #eee;">
+        </div>
+      </div>
+    `;
+    viewEl.appendChild(card);
+
+    const form = card.querySelector('#admin-qr-config-form');
+    const previewImg = card.querySelector('#admin-qr-preview-img');
+    const msg = card.querySelector('#admin-qr-save-msg');
+    const bankSelect = form.querySelector('select[name="bankCode"]');
+    const bankNameInput = form.querySelector('input[name="bankName"]');
+
+    const updatePreview = () => {
+      const d = Object.fromEntries(new FormData(form));
+      const url = d.customQrUrl?.trim()
+        ? d.customQrUrl.trim()
+        : `https://img.vietqr.io/image/${encodeURIComponent(d.bankCode || 'MB')}-${encodeURIComponent(d.accountNumber || '0987654321')}-compact2.png?amount=10000&addInfo=DEMO&accountName=${encodeURIComponent(d.accountName || 'TRAM SACH')}`;
+      previewImg.src = url;
+    };
+    updatePreview();
+
+    bankSelect.onchange = () => {
+      const found = banks.find(([c]) => c === bankSelect.value);
+      if (found) bankNameInput.value = found[1];
+      updatePreview();
+    };
+    form.addEventListener('input', updatePreview);
+
+    card.querySelector('#admin-qr-file-input').onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('image', file);
+      msg.style.color = '#5a6b63';
+      msg.textContent = 'Đang tải ảnh...';
+      try {
+        const res = await fetch('/api/admin/upload-cover', { method: 'POST', body: fd });
+        const payload = await res.json();
+        if (!res.ok || !payload.success) throw new Error(payload.message || 'Lỗi tải ảnh');
+        form.querySelector('input[name="customQrUrl"]').value = payload.data.url;
+        updatePreview();
+        msg.style.color = '#176a45';
+        msg.textContent = '✓ Đã tải ảnh QR lên!';
+      } catch (err) {
+        msg.style.color = '#b7462c';
+        msg.textContent = err.message;
+      }
+    };
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(form));
+      try {
+        await api('/api/admin/payment-config', { method: 'POST', body: JSON.stringify(data) });
+        msg.style.color = '#176a45';
+        msg.textContent = '✓ Đã lưu cấu hình QR mới!';
+      } catch (err) {
+        msg.style.color = '#b7462c';
+        msg.textContent = err.message || 'Không thể lưu cấu hình.';
+      }
+    };
+  }
+  const _qrObs = new MutationObserver(() => { if (currentModule === 'account') injectPaymentQrPanel(); });
+  if (root) _qrObs.observe(root, { childList: true, subtree: true });
 })();

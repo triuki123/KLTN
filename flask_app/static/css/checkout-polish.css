@@ -322,3 +322,244 @@
   .look-inside-toc { border-right: none; border-top: 1px solid rgba(17,41,31,0.08); }
 }
 
+
+/* Fix long book title wrapping next to quantity controls on /checkout */
+.checkout-item-row,
+.checkout-order-item {
+  display: flex !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  flex-wrap: wrap;
+}
+
+.checkout-item-info,
+.checkout-order-item > div:first-child {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.checkout-item-qty,
+.checkout-qty-control {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Fix shipping estimate box alignment on /checkout */
+.checkout-shipping-note,
+.shipping-estimate-box {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+  padding: 12px 14px !important;
+  text-align: left !important;
+}
+
+.checkout-shipping-note > div,
+.shipping-estimate-box > div {
+  min-width: 0;
+  flex: 1;
+}
+
+/* Bank transfer confirmation: keep the QR and payment details readable. */
+.checkout-bank-transfer {
+  padding-top: clamp(28px, 4vw, 52px);
+}
+.checkout-bank-transfer .checkout-success {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 960px);
+  max-width: none;
+  min-height: 0;
+  padding: 0 0 64px;
+}
+.checkout-bank-transfer .success-icon-badge {
+  width: 64px;
+  height: 64px;
+  margin: 0 0 16px;
+}
+.checkout-bank-transfer h1 {
+  max-width: 100%;
+  margin: 10px 0 12px;
+  font-size: clamp(28px, 3.5vw, 42px);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.checkout-bank-transfer .lead {
+  max-width: 680px;
+  margin-bottom: 24px;
+  color: #43564b;
+  font-size: clamp(15px, 1.4vw, 17px);
+  line-height: 1.6;
+}
+.checkout-bank-transfer .vietqr-card {
+  width: 100%;
+  max-width: none;
+  grid-template-columns: minmax(0, 310px) minmax(0, 1fr);
+  gap: clamp(24px, 3vw, 40px);
+  align-items: stretch;
+  margin: 0;
+  padding: clamp(22px, 3vw, 36px);
+  border: 1px solid #dce6de;
+  border-radius: 24px;
+  box-shadow: 0 18px 48px rgba(17,41,31,.09);
+}
+.checkout-bank-transfer .vietqr-qr-wrap {
+  justify-content: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 20px;
+  border-radius: 16px;
+  background: #f6f7f3;
+}
+.checkout-bank-transfer .vietqr-image {
+  width: min(100%, 268px);
+  height: auto;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  object-fit: contain;
+}
+.checkout-bank-transfer .vietqr-scan-note {
+  background: none;
+  color: #3f5848;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.checkout-bank-transfer #qr-live-status {
+  max-width: 260px;
+  line-height: 1.5;
+}
+.checkout-bank-transfer .vietqr-details {
+  min-width: 0;
+}
+.checkout-bank-transfer .vietqr-details h3 {
+  margin: 0 0 12px;
+  font-size: 21px;
+}
+.checkout-bank-transfer .vietqr-row {
+  display: grid;
+  grid-template-columns: minmax(110px, .85fr) minmax(0, 1.4fr);
+  gap: 16px;
+  min-height: 55px;
+  padding: 12px 0;
+  font-size: 15px;
+}
+.checkout-bank-transfer .vietqr-row > span {
+  color: #52645a;
+  white-space: normal;
+}
+.checkout-bank-transfer .vietqr-row > b,
+.checkout-bank-transfer .vietqr-row > strong,
+.checkout-bank-transfer .copy-cell {
+  min-width: 0;
+  justify-self: end;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.checkout-bank-transfer .copy-cell {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.checkout-bank-transfer .btn-copy {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.checkout-bank-transfer .vietqr-notice {
+  margin-top: 20px;
+  padding: 14px 16px;
+  color: #654b12;
+  font-size: 13px;
+}
+.checkout-bank-transfer #btn-confirm-paid {
+  min-height: 48px;
+  margin-top: 16px !important;
+  font-size: 15px;
+}
+.checkout-bank-transfer .success-actions {
+  width: 100%;
+  margin-top: 20px !important;
+}
+.checkout-bank-transfer .success-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 10px 20px;
+}
+@media (max-width: 720px) {
+  .checkout-bank-transfer .vietqr-card {
+    grid-template-columns: 1fr;
+  }
+  .checkout-bank-transfer .vietqr-qr-wrap {
+    padding: 18px 12px;
+  }
+  .checkout-bank-transfer .vietqr-row {
+    grid-template-columns: minmax(95px, .8fr) minmax(0, 1.2fr);
+  }
+}
+@media (max-width: 480px) {
+  .checkout-bank-transfer {
+    width: min(100% - 24px, 1180px);
+    padding-top: 24px;
+  }
+  .checkout-bank-transfer .checkout-success {
+    padding-bottom: 42px;
+  }
+  .checkout-bank-transfer h1 {
+    font-size: 27px;
+  }
+  .checkout-bank-transfer .vietqr-card {
+    gap: 22px;
+    padding: 16px;
+    border-radius: 18px;
+  }
+  .checkout-bank-transfer .vietqr-row {
+    grid-template-columns: 1fr;
+    gap: 5px;
+    text-align: left;
+  }
+  .checkout-bank-transfer .vietqr-row > b,
+  .checkout-bank-transfer .vietqr-row > strong,
+  .checkout-bank-transfer .copy-cell {
+    justify-self: start;
+    text-align: left;
+  }
+  .checkout-bank-transfer .copy-cell {
+    justify-content: flex-start;
+  }
+  .checkout-bank-transfer .success-actions {
+    flex-direction: column;
+  }
+  .checkout-bank-transfer .success-actions a {
+    width: 100%;
+  }
+}
+
+/* Center success-icon-badge and live status on VietQR success screen */
+.checkout-success .success-icon-badge {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 auto 14px !important;
+}
+
+.checkout-success .eyebrow {
+  display: block !important;
+  text-align: center !important;
+}
+
+#qr-live-status {
+  text-align: center !important;
+}
+
+@media (max-width: 720px) {
+  .vietqr-card {
+    grid-template-columns: 1fr !important;
+    gap: 20px !important;
+    padding: 20px !important;
+  }
+}

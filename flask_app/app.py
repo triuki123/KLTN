@@ -147,13 +147,13 @@ def add_restored_admin_assets(response):
         elif request.path in ("/books", "/categories"):
             extra_scripts = '<script src="/static/js/storefront-sync.js"></script><script src="/static/js/storefront-catalog.js?v=20260924-1"></script><script src="/static/js/openlibrary-client.js"></script>'
         elif request.path == "/orders":
-            extra_scripts = '<script src="/static/js/orders-experience.js"></script>'
+            extra_scripts = '<script src="/static/js/orders-experience.js?v=20261223-detail"></script>'
         elif request.path == "/account":
             extra_scripts = '<script src="/static/js/account-experience.js"></script><script src="/static/js/account-addresses.js"></script><script src="/static/js/storefront-sync.js"></script>'
         elif request.path == "/checkout":
-            extra_scripts = '<script src="/static/js/checkout.js"></script><script src="/static/js/checkout-coupon.js?v=20260914-4"></script><script src="/static/js/storefront-sync.js"></script>'
+            extra_scripts = '<script src="/static/js/checkout.js?v=20261223-qr-layout"></script><script src="/static/js/checkout-coupon.js?v=20261223-005"></script><script src="/static/js/storefront-sync.js"></script>'
         elif admin_workspace:
-            extra_scripts = '<script src="/static/js/admin-shell.js?v=20261110-002"></script><script src="/static/js/admin-shell-edit.js?v=20261006-002"></script><script src="/static/js/admin-book-fields.js"></script><script src="/static/js/admin-coupon-picker.js?v=20260914-3"></script><script src="/static/js/admin-cover-upload.js"></script>'
+            extra_scripts = '<script src="/static/js/admin-shell.js?v=20261223-001"></script><script src="/static/js/admin-shell-edit.js?v=20261006-002"></script><script src="/static/js/admin-book-fields.js"></script><script src="/static/js/admin-coupon-picker.js?v=20260914-3"></script><script src="/static/js/admin-cover-upload.js"></script>'
         else:
             extra_scripts = ''
         response.set_data(html.replace("</body>", extra_scripts + "</body>"))
@@ -1653,7 +1653,8 @@ def items(kind):
                 if kind!="CART":quantity=1
                 price=stock["promotional_price"] or stock["selling_price"]
                 selected=1 if kind=="CART" and bool(x.get("selected",False)) else 0
-                cur.execute("INSERT INTO external_book_items(user_id,work_id,kind,title,authors,cover_url,quantity,selected,unit_price) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE quantity=IF(kind='CART',LEAST(quantity+VALUES(quantity),%s),quantity),selected=IF(kind='CART',VALUES(selected),selected),unit_price=VALUES(unit_price)",(session["user_id"],work_id,kind,stock["title"],stock["authors"],stock["cover_url"],quantity,selected,price,stock["stock_quantity"]));con.commit()
+                replace_quantity=kind=="CART" and bool(x.get("replaceExistingQuantity",False))
+                cur.execute("INSERT INTO external_book_items(user_id,work_id,kind,title,authors,cover_url,quantity,selected,unit_price) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE quantity=IF(kind='CART',IF(%s,VALUES(quantity),LEAST(quantity+VALUES(quantity),%s)),quantity),selected=IF(kind='CART',VALUES(selected),selected),unit_price=VALUES(unit_price)",(session["user_id"],work_id,kind,stock["title"],stock["authors"],stock["cover_url"],quantity,selected,price,replace_quantity,stock["stock_quantity"]));con.commit()
             selected_only=kind=="CART" and request.args.get("selected") in {"1","true"}
             selection_sql=" AND i.selected=TRUE" if selected_only else ""
             cur.execute(f"""SELECT i.*,COALESCE(s.stock_quantity,0) stock,
@@ -1897,7 +1898,10 @@ def coupon_validate():
     data=request.get_json() or {};con=db()
     try:
         with con.cursor() as cur:
-            cur.execute("SELECT work_id,title,unit_price,quantity FROM external_book_items WHERE user_id=%s AND kind='CART' AND selected=TRUE",(session["user_id"],));items=cur.fetchall();subtotal=sum(float(row["unit_price"])*row["quantity"] for row in items)
+            buy_now_id=str(data.get("buyNowWorkId") or "").strip()
+            checkout_work_ids=data.get("checkoutWorkIds") if isinstance(data.get("checkoutWorkIds"),list) else []
+            cur.execute("SELECT work_id,title,unit_price,quantity FROM external_book_items WHERE user_id=%s AND kind='CART' AND selected=TRUE"+(" AND work_id=%s" if buy_now_id else ""),(session["user_id"],buy_now_id) if buy_now_id else (session["user_id"],));items=cur.fetchall();subtotal=sum(float(row["unit_price"])*row["quantity"] for row in items)
+            if checkout_work_ids:items=[item for item in items if item["work_id"] in checkout_work_ids];subtotal=sum(float(row["unit_price"])*row["quantity"] for row in items)
             coupon,result=validate_coupon(cur,data.get("code"),items,session["user_id"])
             if isinstance(result,str):return jsonify(success=False,message=result),422
             if not coupon:return jsonify(success=False,message="Bạn hãy nhập mã giảm giá."),422
@@ -1913,7 +1917,10 @@ def cart_best_coupon():
     con=db()
     try:
         with con.cursor() as cur:
-            cur.execute("SELECT work_id,title,unit_price,quantity FROM external_book_items WHERE user_id=%s AND kind='CART' AND selected=TRUE",(session["user_id"],));items=cur.fetchall()
+            buy_now_id=str(request.args.get("buyNowWorkId") or "").strip()
+            cur.execute("SELECT work_id,title,unit_price,quantity FROM external_book_items WHERE user_id=%s AND kind='CART' AND selected=TRUE"+(" AND work_id=%s" if buy_now_id else ""),(session["user_id"],buy_now_id) if buy_now_id else (session["user_id"],));items=cur.fetchall()
+            checkout_work_ids=request.args.getlist("checkoutWorkId")
+            if checkout_work_ids:items=[item for item in items if item["work_id"] in checkout_work_ids]
             if not items:return jsonify(success=True,data=None)
             work_ids=[row["work_id"] for row in items]
             placeholders=','.join(['%s']*len(work_ids))
@@ -1951,7 +1958,10 @@ def checkout():
                 x["address"]=', '.join(filter(None,[saved_address["address_line"],saved_address["ward_name"],saved_address["district_name"],saved_address["province_name"]]))
             if not all(str(x.get(field) or "").strip() for field in ("recipientName","phone","address")):
                 return jsonify(success=False,message="Vui lòng nhập đầy đủ người nhận, số điện thoại và địa chỉ giao hàng"),422
-            cur.execute("SELECT * FROM external_book_items WHERE user_id=%s AND kind='CART' AND selected=TRUE FOR UPDATE",(session["user_id"],));items=cur.fetchall()
+            buy_now_id=str(x.get("buyNowWorkId") or "").strip()
+            checkout_work_ids=x.get("checkoutWorkIds") if isinstance(x.get("checkoutWorkIds"),list) else []
+            cur.execute("SELECT * FROM external_book_items WHERE user_id=%s AND kind='CART' AND selected=TRUE"+(" AND work_id=%s" if buy_now_id else "")+" FOR UPDATE",(session["user_id"],buy_now_id) if buy_now_id else (session["user_id"],));items=cur.fetchall()
+            if checkout_work_ids:items=[item for item in items if item["work_id"] in checkout_work_ids]
             if not items:return jsonify(success=False,message="Hãy chọn ít nhất một sản phẩm để thanh toán"),422
             subtotal=sum(float(i["unit_price"])*i["quantity"] for i in items);shipping=0 if subtotal>=299000 else 30000
             coupon,discount=validate_coupon(cur,x.get("couponCode"),items,session["user_id"])
@@ -1967,7 +1977,8 @@ def checkout():
             for i in items:cur.execute("INSERT INTO external_order_items(order_id,work_id,title,authors,cover_url,unit_price,quantity) VALUES(%s,%s,%s,%s,%s,%s,%s)",(oid,i["work_id"],i["title"],i["authors"],i["cover_url"],i["unit_price"],i["quantity"]))
             if coupon:
                 cur.execute("INSERT INTO external_coupon_usages(coupon_id,user_id,order_id) VALUES(%s,%s,%s)",(coupon["id"],session["user_id"],oid));cur.execute("UPDATE coupons SET used_count=used_count+1 WHERE id=%s",(coupon["id"],))
-            cur.execute("DELETE FROM external_book_items WHERE user_id=%s AND kind='CART' AND selected=TRUE",(session["user_id"],));con.commit();return jsonify(success=True,data={"orderCode":code,"total":total})
+            for item in items:cur.execute("DELETE FROM external_book_items WHERE user_id=%s AND kind='CART' AND work_id=%s",(session["user_id"],item["work_id"]))
+            con.commit();return jsonify(success=True,data={"orderCode":code,"total":total})
     finally: con.close()
 
 @app.get("/api/admin/<module>")
@@ -2534,6 +2545,127 @@ def admin_toggle_customer_status(customer_id):
             cur.execute("UPDATE users SET status = %s WHERE id = %s", (new_status, customer_id))
             con.commit()
             return jsonify(success=True, data={"status": new_status}, message=f"Đã cập nhật trạng thái khách hàng thành {new_status}")
+    finally:
+        con.close()
+
+@app.get("/api/payment-config")
+def get_payment_config():
+    """Return dynamic VietQR / bank transfer configuration for checkout."""
+    import json as _json
+    default_cfg = {
+        "bankCode": "MB",
+        "bankName": "MB Bank (Ngân hàng Quân Đội)",
+        "accountNumber": "0987654321",
+        "accountName": "TRAM SACH KLTN",
+        "customQrUrl": ""
+    }
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("""CREATE TABLE IF NOT EXISTS store_settings (
+                setting_key VARCHAR(64) PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB""")
+            cur.execute("SELECT setting_value FROM store_settings WHERE setting_key='payment_qr'")
+            row = cur.fetchone()
+            if not row:
+                cur.execute("INSERT INTO store_settings(setting_key, setting_value) VALUES('payment_qr', %s)",
+                            (_json.dumps(default_cfg, ensure_ascii=False),))
+                con.commit()
+                return jsonify(success=True, data=default_cfg)
+            return jsonify(success=True, data=_json.loads(row["setting_value"]))
+    finally:
+        con.close()
+
+@app.post("/api/admin/payment-config")
+@api_user("ADMIN")
+def update_payment_config():
+    """Allow admin to update VietQR bank account or custom QR image URL."""
+    import json as _json
+    data = request.get_json(silent=True) or {}
+    cfg = {
+        "bankCode": str(data.get("bankCode") or "MB").strip().upper(),
+        "bankName": str(data.get("bankName") or "").strip(),
+        "accountNumber": str(data.get("accountNumber") or "").strip(),
+        "accountName": str(data.get("accountName") or "").strip().upper(),
+        "customQrUrl": str(data.get("customQrUrl") or "").strip(),
+    }
+    if not cfg["customQrUrl"] and (not cfg["bankCode"] or not cfg["accountNumber"] or not cfg["accountName"]):
+        return jsonify(success=False, message="Vui lòng nhập mã ngân hàng, số tài khoản và tên chủ tài khoản."), 422
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("""CREATE TABLE IF NOT EXISTS store_settings (
+                setting_key VARCHAR(64) PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB""")
+            cur.execute("""INSERT INTO store_settings(setting_key, setting_value) VALUES('payment_qr', %s)
+                           ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)""",
+                        (_json.dumps(cfg, ensure_ascii=False),))
+            con.commit()
+        return jsonify(success=True, data=cfg, message="Đã lưu cấu hình QR thanh toán.")
+    finally:
+        con.close()
+
+@app.post("/api/webhooks/sepay")
+def sepay_webhook():
+    """Confirm a bank-transfer order only from an authenticated incoming transaction."""
+    expected_token = os.getenv("SEPAY_WEBHOOK_TOKEN", "").strip()
+    if not expected_token:
+        return jsonify(success=False, message="Payment webhook is not configured"), 503
+    import hmac
+    auth_header = request.headers.get("Authorization", "")
+    if not (hmac.compare_digest(auth_header, f"Apikey {expected_token}") or hmac.compare_digest(auth_header, f"Bearer {expected_token}")):
+        return jsonify(success=False, message="Unauthorized"), 401
+    payload = request.get_json(silent=True) or {}
+    if str(payload.get("transferType") or "").lower() != "in":
+        return jsonify(success=True, message="Ignored non-incoming transaction"), 200
+    content = str(payload.get("content") or payload.get("description") or "").upper()
+    match = re.search(r"\b(DH[0-9]{10})\b", content)
+    if not match:
+        return jsonify(success=True, message="No matching order code"), 200
+    order_code = match.group(1)
+    from decimal import Decimal, InvalidOperation
+    try:
+        amount = Decimal(str(payload.get("transferAmount") or 0))
+    except InvalidOperation:
+        return jsonify(success=False, message="Invalid transfer amount"), 400
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("SELECT id, total_amount, payment_status, payment_method, status FROM external_orders WHERE order_code=%s FOR UPDATE", (order_code,))
+            order = cur.fetchone()
+            if not order:
+                return jsonify(success=True, message="No matching order"), 200
+            if order["payment_status"] == "PAID":
+                return jsonify(success=True, message="Already paid"), 200
+            if order["payment_method"] != "BANK_TRANSFER" or order["status"] == "CANCELLED":
+                return jsonify(success=True, message="Order is not eligible for bank payment"), 200
+            if amount < Decimal(str(order["total_amount"])):
+                return jsonify(success=True, message="Insufficient amount; manual review required"), 200
+            cur.execute("UPDATE external_orders SET payment_status='PAID' WHERE id=%s", (order["id"],))
+            cur.execute("INSERT INTO external_order_status_history(order_id,status,note) VALUES(%s,'PAID',%s)",
+                        (order["id"], f"Xác nhận tự động qua VietQR/SePay ({int(amount):,}đ)"))
+            con.commit()
+            return jsonify(success=True, message="Payment confirmed"), 200
+    finally:
+        con.close()
+
+@app.get("/api/orders/<order_code>/payment-status")
+@api_user()
+def order_payment_status(order_code):
+    """Allow checkout page to poll payment_status for VietQR auto-confirmation."""
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("SELECT payment_status, status FROM external_orders WHERE order_code=%s AND user_id=%s",
+                        (order_code, session["user_id"]))
+            row = cur.fetchone()
+            if not row:
+                return jsonify(success=False, message="Không tìm thấy đơn hàng"), 404
+            return jsonify(success=True, data=row)
     finally:
         con.close()
 

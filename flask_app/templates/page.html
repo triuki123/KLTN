@@ -29,10 +29,10 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/admin-coupon-picker-fix.css') }}?v=20260924-4">
   {% endif %}
   {% if page == 'home' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/home-experience.css') }}?v=20261006-008"><link rel="stylesheet" href="{{ url_for('static', filename='css/home-balance.css') }}?v=20260923-001"><link rel="stylesheet" href="{{ url_for('static', filename='css/home-quick-actions.css') }}?v=20261006-001">{% endif %}
-  {% if page == 'orders' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/orders-experience.css') }}?v=20260915-400"><link rel="stylesheet" href="{{ url_for('static', filename='css/orders-workflow.css') }}?v=20260915-400">{% endif %}
+  {% if page == 'orders' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/orders-experience.css') }}?v=20260915-400"><link rel="stylesheet" href="{{ url_for('static', filename='css/orders-workflow.css') }}?v=20261223-detail">{% endif %}
   {% if page == 'account' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/account.css') }}?v=20260915-400"><link rel="stylesheet" href="{{ url_for('static', filename='css/account-extra.css') }}?v=20260915-400">{% endif %}
   {% if page == 'checkout' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/checkout.css') }}?v=20260915-400"><link rel="stylesheet" href="{{ url_for('static', filename='css/checkout-addresses.css') }}?v=20260915-400">{% endif %}
-  {% if page == 'checkout' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/checkout-coupon.css') }}?v=20260915-400"><link rel="stylesheet" href="{{ url_for('static', filename='css/checkout-polish.css') }}?v=20260915-400">{% endif %}
+  {% if page == 'checkout' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/checkout-coupon.css') }}?v=20260915-400"><link rel="stylesheet" href="{{ url_for('static', filename='css/checkout-polish.css') }}?v=20261223-qr-layout">{% endif %}
   {% if page == 'cart' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/cart-quantity.css') }}?v=20260915-400"><link rel="stylesheet" href="{{ url_for('static', filename='css/cart-summary.css') }}?v=20261007-001">{% endif %}
   {% if page == 'detail' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/detail-actions.css') }}?v=20261127-003">{% endif %}
   {% if page == 'favorites' %}<link rel="stylesheet" href="{{ url_for('static', filename='css/favorites-experience.css') }}?v=20261006-003">{% endif %}
@@ -189,12 +189,13 @@
 
   {% if page == 'admin' %}<script src="{{ url_for('static', filename='js/admin-orders-collapse.js') }}?v=20260915-300"></script>{% endif %}
 
-  {% if page == 'home' %}<script src="{{ url_for('static', filename='js/home-page-v2.js') }}?v=20261127-002"></script>{% endif %}
+  {% if page == 'home' %}<script src="{{ url_for('static', filename='js/home-page-v2.js') }}?v=20261223-003"></script>{% endif %}
 
   {% if page == 'cart' %}<script src="{{ url_for('static', filename='js/cart-summary.js') }}?v=20261007-001"></script>{% endif %}
 
-  {% if page == 'orders' %}<script src="{{ url_for('static', filename='js/orders-workflow.js') }}?v=20260915-300"></script>{% endif %}
-  {% if page != 'admin' %}<script src="https://seasonaloverlayslibrary.stuxapis.net/seasonal-overlays-library.js" defer></script><script>window.addEventListener("DOMContentLoaded",()=>{if(window.SeasonalOverlays?.start){window.SeasonalOverlays.start("auto",{infinite:true});}});</script>{% endif %}
+  {% if page == 'orders' %}<script src="{{ url_for('static', filename='js/orders-workflow.js') }}?v=20261223-detail"></script>{% endif %}
+
+  {% if page != 'admin' %}<div id="seasonal-noel-trigger" data-overlay-preset="snowflakes" data-overlay-infinite hidden></div><script src="https://seasonaloverlayslibrary.stuxapis.net/seasonal-overlays-library.js" defer></script><script>window.addEventListener("load",()=>{document.getElementById("seasonal-noel-trigger")?.click();});</script>{% endif %}
 
 {% endif %}
 

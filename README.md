@@ -102,3 +102,12 @@ python app.py
 - Dữ liệu trong repo là schema và dữ liệu mẫu có thể tái tạo.
 - Ảnh tải lên khi dùng Docker được giữ trong volume `tram_sach_uploads`.
 - Open Library cần kết nối Internet để tải thêm sách và ảnh bìa.
+
+## Tự động xác nhận chuyển khoản
+
+1. Trong trang quản trị, cấu hình tài khoản ngân hàng nhận tiền và để mã VietQR được tạo theo từng đơn (không dùng ảnh QR cố định).
+2. Kết nối tài khoản ngân hàng với SePay. Tạo webhook cho giao dịch tiền vào, định dạng JSON, xác thực bằng API Key. Điền khóa đó vào `SEPAY_WEBHOOK_TOKEN` trong `.env` của máy chủ.
+3. Đặt URL webhook là `https://<ten-mien-cong-khai>/api/webhooks/sepay`. Địa chỉ `127.0.0.1` hoặc IP Wi-Fi nội bộ không thể nhận webhook từ SePay.
+4. Dùng chức năng gửi thử webhook của SePay, sau đó thử một đơn có số tiền và nội dung chuyển khoản đúng mã `DH...`. Trên trang QR, trạng thái được kiểm tra mỗi 3 giây; đơn hàng cũng hiện `Đã thanh toán` khi được cập nhật.
+
+Máy chủ chỉ đánh dấu đã thanh toán khi webhook có khóa đúng, là tiền vào, khớp mã đơn chuyển khoản chưa hủy và số tiền nhận không thấp hơn tổng phải trả. Nút “Tôi đã hoàn tất chuyển khoản” của khách chỉ chuyển đến trang đơn hàng, không tự xác nhận đã nhận tiền.

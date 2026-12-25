@@ -39,8 +39,9 @@
   }
 
   async function boot() {
-    const [user, initialItems] = await Promise.all([api('/api/account'), api('/api/items/cart?selected=1')]);
-    const items = initialItems;
+    const buyNowId = new URLSearchParams(location.search).get('buyNow');
+    const [user, initialItems] = await Promise.all([api('/api/account'), api(buyNowId ? '/api/items/cart' : '/api/items/cart?selected=1')]);
+    const items = buyNowId ? initialItems.filter(i => i.work_id === buyNowId) : initialItems;
     if (!items.length) { location.replace('/cart'); return; }
     const addresses = user.addresses || [];
     const hasDefault = addresses.some(address => Boolean(address.is_default));
@@ -167,6 +168,8 @@
       const selected = form.querySelector('[name="addressMode"]:checked');
       const box = document.querySelector('#checkout-message');
       data.addressMode = selected.value;
+      if (buyNowId) data.buyNowWorkId = buyNowId;
+      data.checkoutWorkIds = items.map(item => item.work_id);
       if (selected.value === 'saved') data.addressId = selected.dataset.addressId;
       if (selected.value === 'other') data.address = [data.addressLine, data.wardName, data.districtName, data.provinceName].filter(Boolean).join(', ');
 
@@ -176,17 +179,22 @@
         }
         const order = await api('/api/checkout', {method:'POST', body:JSON.stringify(data)});
         const orderCode = order.orderCode;
-        const totalPay = order.totalAmount || items.reduce((s, i) => s + Number(i.unit_price) * i.quantity, 0) + (subtotal >= 299000 ? 0 : 30000);
+        const totalPay = Number(order.total);
+        if (!Number.isFinite(totalPay) || totalPay < 0) throw new Error('Máy chủ chưa trả về số tiền thanh toán hợp lệ cho đơn hàng.');
 
         if (data.paymentMethod === 'BANK_TRANSFER') {
-          const bankName = 'MB Bank (Ngân hàng Quân Đội)';
-          const bankAccount = '0987654321';
-          const accountHolder = 'TRAM SACH KLTN';
+          let cfg = { bankCode: 'MB', bankName: 'MB Bank (Ngân hàng Quân Đội)', accountNumber: '0987654321', accountName: 'TRAM SACH KLTN', customQrUrl: '' };
+          try { cfg = await api('/api/payment-config'); } catch (_) {}
+          const bankName = cfg.bankName || cfg.bankCode || 'Ngân hàng';
+          const bankAccount = cfg.accountNumber || '0987654321';
+          const accountHolder = cfg.accountName || 'TRAM SACH KLTN';
           const transferContent = `${orderCode}`;
-          const qrUrl = `https://img.vietqr.io/image/MB-0987654321-compact2.png?amount=${totalPay}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(accountHolder)}`;
+          const qrUrl = cfg.customQrUrl
+            ? cfg.customQrUrl
+            : `https://img.vietqr.io/image/${encodeURIComponent(cfg.bankCode || 'MB')}-${encodeURIComponent(bankAccount)}-compact2.png?amount=${totalPay}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(accountHolder)}`;
 
           root.innerHTML = `
-            <section class="checkout-page checkout-success-wrap">
+            <section class="checkout-page checkout-success-wrap checkout-bank-transfer">
               <nav class="checkout-steps-bar" aria-label="Tiến trình đặt hàng">
                 <div class="step-item is-done"><span class="step-num">✓</span><span class="step-text">Giỏ hàng</span></div>
                 <div class="step-divider"></div>
@@ -206,6 +214,7 @@
                     <img class="vietqr-image" src="${qrUrl}" alt="Mã thanh toán VietQR cho đơn ${esc(orderCode)}" loading="eager">
                     <span class="vietqr-scan-note">⚡ Quét mã bằng VietQR / MoMo / App Ngân hàng</span>
                     <div style="margin-top:10px;font-size:12px;color:#78867e">Thời gian quét mã còn: <strong id="qr-timer" style="color:#bf5032;font-size:14px">10:00</strong></div>
+                    <div id="qr-live-status" style="margin-top:8px;font-size:12.5px;font-weight:600;color:#176a45">⏳ Đang chờ xác nhận thanh toán tự động...</div>
                   </div>
                   <div class="vietqr-details">
                     <h3>Thông tin chuyển khoản</h3>
@@ -257,6 +266,22 @@
           document.querySelector('#btn-copy-content')?.addEventListener('click', e => copyText(transferContent, e.currentTarget));
 
           let timeLeft = 600;
+
+          const statusEl = document.getElementById('qr-live-status');
+          const pollId = setInterval(async () => {
+            try {
+              const st = await api('/api/orders/' + encodeURIComponent(orderCode) + '/payment-status');
+              if (st.payment_status === 'PAID') {
+                clearInterval(pollId);
+                if (statusEl) {
+                  statusEl.style.color = '#059669';
+                  statusEl.textContent = '✅ Đã nhận thanh toán thành công! Đang chuyển trang...';
+                }
+                setTimeout(() => location.assign('/orders'), 1500);
+              }
+            } catch (_) {}
+          }, 3000);
+
           const timerEl = document.querySelector('#qr-timer');
           const timerInterval = setInterval(() => {
             timeLeft--;

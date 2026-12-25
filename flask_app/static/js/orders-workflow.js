@@ -226,7 +226,7 @@
           footer.appendChild(printBtn);
         }
 
-        footer.insertAdjacentHTML('beforebegin',`
+        if (!card.querySelector('.customer-order-detail')) footer.insertAdjacentHTML('beforebegin',`
           <div class="customer-order-detail">
             <section><h4>Nhật ký tiến trình</h4><div class="customer-timeline">${history}</div></section>
             <section><h4>Chi tiết thanh toán</h4><div class="customer-finance"><span>Tạm tính <b>${money(order.subtotal)}</b></span>${order.coupon_code?`<span>Mã giảm giá <b>${esc(order.coupon_code)}</b></span>`:''}${Number(order.discount_amount)?`<span>Giảm giá <b>−${money(order.discount_amount)}</b></span>`:''}<span>Vận chuyển <b>${Number(order.shipping_fee)?money(order.shipping_fee):'Miễn phí'}</b></span><strong>Tổng thanh toán <b>${money(order.total_amount)}</b></strong></div>${order.shipping_carrier||order.tracking_code?`<div class="customer-tracking"><b>${esc(order.shipping_carrier||'Đơn vị vận chuyển')}</b><span>Mã vận đơn: ${esc(order.tracking_code||'Đang cập nhật')}</span></div>`:''}<span class="customer-payment ${order.payment_status==='PAID'?'paid':''}">${order.payment_status==='PAID'?'Đã thanh toán':order.payment_status==='REFUNDED'?'Đã hoàn tiền':'Chưa thanh toán'}</span></section>

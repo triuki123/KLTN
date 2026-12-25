@@ -98,3 +98,12 @@
   .stepper-label { font-size: 9px; }
 }
 
+.customer-order-detail[hidden]{display:none!important}
+.customer-order-detail p{margin:0 0 10px;color:#43564b;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.customer-order-detail p b{color:#1f3d2e}
+.customer-order-history{list-style:none;margin:0;padding:0}
+.customer-order-history li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:9px 0;border-bottom:1px solid #11291f12;font-size:12px}
+.customer-order-history time,.customer-order-history small{color:#61736a}
+.customer-order-history small{flex-basis:100%}
+.order-actions{display:flex;flex-wrap:wrap;gap:8px}
+.order-detail-toggle{min-height:44px;cursor:pointer}

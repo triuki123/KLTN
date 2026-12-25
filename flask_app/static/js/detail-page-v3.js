@@ -458,7 +458,7 @@
         modal.querySelector('.look-inside-backdrop').addEventListener('click', close);
         modal.querySelector('#look-inside-buy').addEventListener('click', () => {
           close();
-          if (available) save('cart', '/checkout');
+          if (available) save('cart', '/checkout?buyNow=' + encodeURIComponent(workId));
           else location.assign('/books');
         });
         document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); }, { once: true });
@@ -494,7 +494,8 @@
             body: JSON.stringify({
               workId: book.workId,
               quantity: quantity,
-              selected: Boolean(next)
+              selected: Boolean(next),
+              replaceExistingQuantity: Boolean(next)
             })
           });
 
@@ -712,8 +713,8 @@
     }
 
     document.querySelector('#add-cart').onclick = () => save('cart');
-    document.querySelector('#buy-now').onclick = () => save('cart', '/checkout');
-    if (mobileBuyBtn) mobileBuyBtn.onclick = () => save('cart', '/checkout');
+    document.querySelector('#buy-now').onclick = () => save('cart', '/checkout?buyNow=' + encodeURIComponent(workId));
+    if (mobileBuyBtn) mobileBuyBtn.onclick = () => save('cart', '/checkout?buyNow=' + encodeURIComponent(workId));
     document.querySelector('#add-favorite').onclick = () => save('favorite');
 
     // Check if book is already favorited by the logged-in user
