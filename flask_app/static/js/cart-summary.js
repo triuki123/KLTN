@@ -281,3 +281,12 @@
   observer.observe(app, {childList:true,subtree:true});
   install();
 })();
+
+// Re-sync order summary panel when item quantity changes in-place
+window.addEventListener('cart:quantity-changed', () => {
+  const summary = document.querySelector('#app .summary');
+  if (summary) {
+    delete summary.dataset.enhanced;
+    if (typeof install === 'function') install();
+  }
+});
