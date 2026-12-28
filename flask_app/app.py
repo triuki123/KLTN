@@ -5,6 +5,7 @@ import secrets
 import hashlib
 import smtplib
 import time as _time
+from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import formataddr
 import unicodedata
@@ -85,7 +86,8 @@ def load_local_env():
 
 load_local_env()
 app = Flask(__name__)
-app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
+app.secret_key = os.getenv("FLASK_SECRET_KEY") or os.getenv("SECRET_KEY") or "tramsach-kltn-persistent-session-key-2026"
+app.permanent_session_lifetime = timedelta(days=30)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 app.config["TEMPLATES_AUTO_RELOAD"] = True
@@ -147,7 +149,7 @@ def add_restored_admin_assets(response):
         elif request.path in ("/books", "/categories"):
             extra_scripts = '<script src="/static/js/storefront-sync.js"></script><script src="/static/js/storefront-catalog.js?v=20260924-1"></script><script src="/static/js/openlibrary-client.js"></script>'
         elif request.path == "/orders":
-            extra_scripts = '<script src="/static/js/orders-experience.js?v=20261223-detail"></script>'
+            extra_scripts = '<script src="/static/js/orders-experience.js?v=20261228-redesign"></script>'
         elif request.path == "/account":
             extra_scripts = '<script src="/static/js/account-experience.js"></script><script src="/static/js/account-addresses.js"></script><script src="/static/js/storefront-sync.js"></script>'
         elif request.path == "/checkout":
@@ -179,7 +181,7 @@ ADMIN_LISTS = {
     "publishers": "SELECT id,name,slug,email,phone,address,status,created_at FROM publishers ORDER BY created_at DESC",
     "suppliers": "SELECT id,supplier_code,name,phone,email,address,status,created_at FROM suppliers ORDER BY created_at DESC",
     "coupons": "SELECT c.id,c.code,c.name,c.discount_type,c.discount_value,c.maximum_discount,c.minimum_order,c.usage_limit,c.usage_per_customer,c.used_count,c.starts_at,c.ends_at,c.status,GROUP_CONCAT(cp.work_id ORDER BY cp.work_id) work_ids,GROUP_CONCAT(i.title ORDER BY i.title SEPARATOR ', ') product_names FROM coupons c LEFT JOIN external_coupon_products cp ON cp.coupon_id=c.id LEFT JOIN external_book_inventory i ON i.work_id=cp.work_id GROUP BY c.id ORDER BY c.created_at DESC",
-    "reviews": "SELECT r.id,r.work_id,u.full_name customer,i.title book,r.rating,r.content,r.status,r.hidden_reason,r.created_at FROM external_book_reviews r JOIN users u ON u.id=r.user_id JOIN external_book_inventory i ON i.work_id=r.work_id ORDER BY r.created_at DESC",
+    "reviews": "SELECT r.id,r.work_id,u.full_name customer,i.title book,r.rating,r.content,r.status,r.hidden_reason,COALESCE(r.is_featured_home,0) AS is_featured_home,r.created_at FROM external_book_reviews r JOIN users u ON u.id=r.user_id JOIN external_book_inventory i ON i.work_id=r.work_id ORDER BY r.is_featured_home DESC, r.created_at DESC",
     "imports": "SELECT p.id,p.purchase_code,s.name supplier,p.status,p.total_amount,p.confirmed_at,p.created_at FROM purchase_orders p JOIN suppliers s ON s.id=p.supplier_id ORDER BY p.created_at DESC",
     "books": "SELECT i.work_id,i.isbn,i.title,i.authors,i.description,i.category_id,c.name category,i.publisher_name,i.publication_year,i.page_count,i.cover_url,i.cost_price,i.selling_price,i.promotional_price,i.stock_quantity,i.minimum_stock,i.sold_count,i.status,i.is_featured,i.updated_at FROM external_book_inventory i LEFT JOIN categories c ON c.id=i.category_id ORDER BY i.updated_at DESC",
     "reports": "SELECT status,COUNT(*) order_count,COALESCE(SUM(total_amount),0) revenue FROM external_orders GROUP BY status",
@@ -236,6 +238,8 @@ def ensure_external_reviews_table():
             ) ENGINE=InnoDB""")
             cur.execute("SHOW COLUMNS FROM external_book_reviews LIKE 'hidden_reason'")
             if not cur.fetchone():cur.execute("ALTER TABLE external_book_reviews ADD COLUMN hidden_reason VARCHAR(500) NULL AFTER status")
+            cur.execute("SHOW COLUMNS FROM external_book_reviews LIKE 'is_featured_home'")
+            if not cur.fetchone():cur.execute("ALTER TABLE external_book_reviews ADD COLUMN is_featured_home TINYINT(1) NOT NULL DEFAULT 0 AFTER hidden_reason")
             cur.execute("SHOW INDEX FROM external_book_reviews WHERE Key_name='uq_external_review_user_book'")
             if cur.fetchone():
                 cur.execute("ALTER TABLE external_book_reviews ADD INDEX idx_external_review_user (user_id)")
@@ -1000,8 +1004,9 @@ def login():
             if user["status"] != "ACTIVE": return jsonify(success=False,message="Tài khoản chưa được kích hoạt."),401
             try: ph.verify(user["password_hash"],data.get("password",""))
             except (VerifyMismatchError, Exception): return jsonify(success=False,message="Email hoặc mật khẩu không đúng"),401
+            session.permanent = bool(data.get("remember"))
             session.update(user_id=user["id"],name=user["full_name"],role=user["role"]);cur.execute("UPDATE users SET last_login_at=NOW() WHERE id=%s",(user["id"],));con.commit()
-            return jsonify(success=True,data={"name":user["full_name"],"role":user["role"]})
+            return jsonify(success=True,data={"name":user["full_name"],"role":user["role"],"remember":bool(data.get("remember"))})
     finally: con.close()
 
 @app.post("/api/auth/register")
@@ -1519,18 +1524,89 @@ def create_review_reply(review_id):
         return jsonify(success=True,message="Đã gửi phản hồi."),201
     finally: con.close()
 
+@app.get("/api/featured-reviews")
+def public_featured_reviews():
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("""
+                SELECT r.id, r.work_id, u.full_name AS customer, i.title AS book,
+                       r.rating, r.content, r.created_at
+                FROM external_book_reviews r
+                JOIN users u ON u.id = r.user_id
+                JOIN external_book_inventory i ON i.work_id = r.work_id
+                WHERE r.status = 'VISIBLE' AND COALESCE(r.is_featured_home, 0) = 1
+                ORDER BY r.updated_at DESC, r.created_at DESC
+                LIMIT 6
+            """)
+            items = cur.fetchall()
+            cur.execute("""
+                SELECT COUNT(*) AS total_reviews,
+                       ROUND(AVG(rating), 1) AS average_rating
+                FROM external_book_reviews
+                WHERE status = 'VISIBLE'
+            """)
+            summary = cur.fetchone() or {"total_reviews": 0, "average_rating": 0}
+        return jsonify(success=True, data={
+            "items": items,
+            "summary": {
+                "total_reviews": int(summary["total_reviews"] or 0),
+                "average_rating": float(summary["average_rating"] or 0),
+            }
+        })
+    finally:
+        con.close()
+
 @app.patch("/api/admin/reviews/<int:review_id>")
 @api_user("ADMIN")
 def moderate_external_review(review_id):
-    data=request.get_json() or {};status=str(data.get("status") or "").upper();reason=str(data.get("reason") or "").strip()
-    if status not in ("VISIBLE","HIDDEN"):return jsonify(success=False,message="Trạng thái đánh giá không hợp lệ."),422
-    if status=="HIDDEN" and len(reason)<3:return jsonify(success=False,message="Vui lòng nhập lý do ẩn nhận xét."),422
+    data=request.get_json() or {}
+    has_featured = "is_featured_home" in data
+    has_status = "status" in data and str(data.get("status") or "").strip() != ""
+    if not has_featured and not has_status:
+        return jsonify(success=False,message="Thiếu thông tin cập nhật."),422
     con=db()
     try:
         with con.cursor() as cur:
-            cur.execute("UPDATE external_book_reviews SET status=%s,hidden_reason=%s WHERE id=%s",(status,reason if status=="HIDDEN" else None,review_id))
-            if not cur.rowcount:return jsonify(success=False,message="Không tìm thấy nhận xét."),404
-        con.commit();return jsonify(success=True)
+            cur.execute("SELECT id,status,COALESCE(is_featured_home,0) AS is_featured_home FROM external_book_reviews WHERE id=%s",(review_id,))
+            existing=cur.fetchone()
+            if not existing:
+                return jsonify(success=False,message="Không tìm thấy nhận xét."),404
+
+            new_status = existing["status"]
+            new_reason = None
+            new_featured = int(existing["is_featured_home"] or 0)
+
+            if has_status:
+                status=str(data.get("status") or "").upper()
+                reason=str(data.get("reason") or "").strip()
+                if status not in ("VISIBLE","HIDDEN"):
+                    return jsonify(success=False,message="Trạng thái đánh giá không hợp lệ."),422
+                if status=="HIDDEN" and len(reason)<3:
+                    return jsonify(success=False,message="Vui lòng nhập lý do ẩn nhận xét."),422
+                new_status = status
+                new_reason = reason if status=="HIDDEN" else None
+                if status=="HIDDEN":
+                    new_featured = 0
+
+            if has_featured:
+                want_featured = 1 if bool(data.get("is_featured_home")) else 0
+                if want_featured and new_status != "VISIBLE":
+                    return jsonify(success=False,message="Không thể đưa nhận xét đang bị ẩn lên trang chủ."),422
+                new_featured = want_featured
+
+            if has_status:
+                cur.execute(
+                    "UPDATE external_book_reviews SET status=%s,hidden_reason=%s,is_featured_home=%s WHERE id=%s",
+                    (new_status, new_reason, new_featured, review_id)
+                )
+            else:
+                cur.execute(
+                    "UPDATE external_book_reviews SET is_featured_home=%s WHERE id=%s",
+                    (new_featured, review_id)
+                )
+        con.commit()
+        return jsonify(success=True, data={"id": review_id, "status": new_status, "is_featured_home": bool(new_featured)})
     finally:con.close()
 
 @app.get("/api/category-books/<slug>")

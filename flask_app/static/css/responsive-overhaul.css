@@ -108,7 +108,6 @@ html, body {
     height: 18px !important;
     font-size: 11px !important;
   }
-  .header-search > button,
   .header-search button[type="submit"] {
     width: 30px !important;
     height: 30px !important;

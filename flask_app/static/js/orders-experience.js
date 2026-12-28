@@ -1,116 +1,139 @@
 (() => {
   const root = document.querySelector('#app');
-  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+  if (!root || document.body.dataset.page !== 'orders') return;
+
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[char]));
   const money = value => `${Number(value || 0).toLocaleString('vi-VN')}đ`;
+
   const request = async (url, options = {}) => {
-    const response = await fetch(url, { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...options });
+    const response = await fetch(url, {
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      ...options
+    });
     const body = await response.json();
-    if (!response.ok || body.success === false) throw new Error(body.message || 'Không thể xử lý yêu cầu');
+    if (!response.ok || body.success === false) {
+      throw new Error(body.message || 'Không thể xử lý yêu cầu');
+    }
     return body.data;
   };
 
   const statuses = {
-    PENDING: ['Chờ xác nhận', ''],
-    CONFIRMED: ['Đã xác nhận', ''],
-    PREPARING: ['Đang chuẩn bị', 'shipping'],
-    SHIPPING: ['Đang giao hàng', 'shipping'],
-    COMPLETED: ['Đã giao thành công', 'done'],
-    CANCELLED: ['Đã hủy', 'cancelled'],
-    PAID: ['Đã thanh toán', 'done']
+    PENDING: { label: 'Chờ xác nhận', cls: 'is-pending', group: 'ACTIVE' },
+    CONFIRMED: { label: 'Đã xác nhận', cls: 'is-confirmed', group: 'ACTIVE' },
+    PREPARING: { label: 'Đang chuẩn bị', cls: 'is-shipping', group: 'ACTIVE' },
+    SHIPPING: { label: 'Đang giao hàng', cls: 'is-shipping', group: 'SHIPPING' },
+    COMPLETED: { label: 'Giao thành công', cls: 'is-done', group: 'COMPLETED' },
+    CANCELLED: { label: 'Đã hủy', cls: 'is-cancelled', group: 'CANCELLED' }
+  };
+
+  const paymentBadge = status => {
+    if (status === 'PAID') return '<span class="order-pay-badge is-paid">✓ Đã thanh toán</span>';
+    if (status === 'REFUNDED') return '<span class="order-pay-badge is-refunded">↺ Đã hoàn tiền</span>';
+    return '<span class="order-pay-badge is-unpaid">Chưa thanh toán</span>';
   };
 
   const cover = item => item.cover_url
-    ? `<img class="customer-order-cover" src="${esc(item.cover_url)}" alt="Bìa sách ${esc(item.title)}">`
-    : `<div class="customer-order-cover customer-order-fallback">${esc(String(item.title || 'T').slice(0, 1))}</div>`;
+    ? `<img class="customer-order-cover" src="${esc(item.cover_url)}" alt="${esc(item.title)}" loading="lazy">`
+    : `<div class="customer-order-cover customer-order-fallback">${esc(String(item.title || 'S').slice(0, 1))}</div>`;
 
-  const itemMarkup = item => `
-    <div class="customer-order-item">
-      ${cover(item)}
-      <div>
-        <b>${esc(item.title)}</b>
-        <small>${esc(item.authors || '')} · SL: ${item.quantity}</small>
+  const itemMarkup = item => {
+    const lineTotal = Number(item.unit_price || 0) * Number(item.quantity || 1);
+    const bookHref = item.work_id ? `/books/${encodeURIComponent(item.work_id)}` : '/books';
+    return `
+      <div class="customer-order-item">
+        <a href="${bookHref}" class="customer-order-cover-link">${cover(item)}</a>
+        <div class="customer-order-item-info">
+          <a href="${bookHref}" class="customer-order-item-title">${esc(item.title)}</a>
+          <small>${esc(item.authors || 'Trạm Sách')} · ${money(item.unit_price)} × ${Number(item.quantity || 1)}</small>
+        </div>
+        <strong class="customer-order-item-price">${money(lineTotal)}</strong>
       </div>
-      <strong>${money(Number(item.unit_price) * Number(item.quantity))}</strong>
-    </div>
-  `;
+    `;
+  };
 
   const stepperMarkup = order => {
     const status = String(order.status || 'PENDING').toUpperCase();
     if (status === 'CANCELLED') {
       return `
-        <div class="customer-order-cancelled-banner" style="display:flex;align-items:center;gap:12px;background:#fef2f2;border:1px solid #fee2e2;padding:12px 16px;border-radius:10px;margin:12px 0;color:#991b1b;font-size:13px;">
-          <span style="font-size:20px;">🚫</span>
+        <div class="order-cancelled-banner">
+          <span class="order-cancelled-icon">✕</span>
           <div>
-            <b>Đơn hàng này đã được hủy</b>
-            <div style="font-size:11.5px;color:#b91c1c;margin-top:2px;">Sách đã được hoàn kho và voucher ưu đãi (nếu có) đã được hoàn lại tài khoản của bạn.</div>
+            <b>Đơn hàng đã bị hủy</b>
+            <p>Số lượng sách đã được hoàn lại kho và mã ưu đãi (nếu có) đã được hoàn trả.</p>
           </div>
         </div>
       `;
     }
 
     const steps = [
-      { key: 'PENDING', label: 'Đặt đơn', icon: '📝' },
-      { key: 'CONFIRMED', label: 'Xác nhận', icon: '✓' },
-      { key: 'PREPARING', label: 'Đóng gói', icon: '📦' },
-      { key: 'SHIPPING', label: 'Đang giao', icon: '🚚' },
-      { key: 'COMPLETED', label: 'Thành công', icon: '🎁' }
+      { key: 'PENDING', label: 'Đặt đơn' },
+      { key: 'CONFIRMED', label: 'Xác nhận' },
+      { key: 'PREPARING', label: 'Đóng gói' },
+      { key: 'SHIPPING', label: 'Đang giao' },
+      { key: 'COMPLETED', label: 'Hoàn thành' }
     ];
-
     const stepMap = { PENDING: 0, CONFIRMED: 1, PREPARING: 2, SHIPPING: 3, COMPLETED: 4 };
-    const currentStepIdx = stepMap[status] ?? 0;
-    const progressPct = Math.round((currentStepIdx / 4) * 100);
+    const currentIdx = stepMap[status] ?? 0;
+    const progressPct = Math.round((currentIdx / (steps.length - 1)) * 100);
 
     return `
-      <div class="order-progress-stepper" style="margin:16px 0 20px;padding:18px 16px 14px;background:#fafaf7;border-radius:12px;border:1px solid #eef0eb;">
-        <div style="position:relative;display:flex;align-items:center;justify-content:space-between;">
-          
-          <!-- Background Progress Line -->
-          <div style="position:absolute;top:15px;left:24px;right:24px;height:3px;background:#e5e7eb;z-index:0;"></div>
-          <!-- Filled Progress Line -->
-          <div style="position:absolute;top:15px;left:24px;width:calc((100% - 48px) * ${progressPct} / 100);height:3px;background:#1f3d2e;z-index:0;transition:width 0.4s ease;"></div>
-
-          ${steps.map((st, i) => {
-            const isDone = i <= currentStepIdx;
-            const isCurrent = i === currentStepIdx;
+      <div class="order-stepper-shell">
+        <div class="order-stepper-track">
+          <div class="order-stepper-bar"><span style="width:${progressPct}%"></span></div>
+          ${steps.map((step, i) => {
+            const isDone = i < currentIdx;
+            const isCurrent = i === currentIdx;
+            const cls = isDone ? 'is-done' : isCurrent ? 'is-current' : '';
             return `
-              <div style="position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;width:60px;text-align:center;">
-                <div style="width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:${isDone ? '#1f3d2e' : '#fff'};color:${isDone ? '#fff' : '#9ca3af'};border:2px solid ${isDone ? '#1f3d2e' : '#d1d5db'};${isCurrent ? 'box-shadow:0 0 0 4px rgba(31,61,46,0.18);' : ''}transition:all 0.3s;">
-                  ${isDone ? (st.icon) : (i + 1)}
-                </div>
-                <span style="font-size:11px;font-weight:${isCurrent ? '700' : '500'};color:${isCurrent ? '#1f3d2e' : isDone ? '#374151' : '#9ca3af'};margin-top:6px;white-space:nowrap;">
-                  ${esc(st.label)}
-                </span>
+              <div class="order-stepper-node ${cls}">
+                <span class="order-stepper-dot">${isDone ? '✓' : i + 1}</span>
+                <span class="order-stepper-text">${step.label}</span>
               </div>
             `;
           }).join('')}
-
         </div>
       </div>
     `;
   };
 
   const orderMarkup = order => {
-    const info = statuses[order.status] || [order.status, ''];
+    const info = statuses[order.status] || { label: order.status, cls: '' };
     const detailId = `order-detail-${Number(order.id)}`;
-    const history = (order.history || []).map(entry => `
-      <li><span>${esc((statuses[entry.status] || [entry.status])[0])}</span><time>${new Date(entry.created_at).toLocaleString('vi-VN')}</time>${entry.note ? `<small>${esc(entry.note)}</small>` : ''}</li>
+    const dateText = order.created_at
+      ? new Date(order.created_at).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      : '';
+    const history = (order.history || []).map((entry, idx, arr) => `
+      <li class="${idx === arr.length - 1 ? 'is-latest' : ''}">
+        <span class="timeline-dot"></span>
+        <div class="timeline-body">
+          <div class="timeline-row">
+            <b>${esc((statuses[entry.status]?.label) || entry.status)}</b>
+            <time>${new Date(entry.created_at).toLocaleString('vi-VN')}</time>
+          </div>
+          ${entry.note ? `<small>${esc(entry.note)}</small>` : ''}
+        </div>
+      </li>
     `).join('');
-    const reorder = order.status === 'COMPLETED'
-      ? `<button class="btn-brand reorder" data-items="${encodeURIComponent(JSON.stringify(order.items || []))}">Đặt lại đơn này</button>`
-      : '';
-    const cancel = order.status === 'PENDING'
-      ? `<button class="pill light cancel-order" data-id="${order.id}">Hủy đơn hàng</button>`
-      : '';
+
+    const itemCount = (order.items || []).reduce((sum, it) => sum + Number(it.quantity || 1), 0);
 
     return `
-      <article class="customer-order-card">
+      <article class="customer-order-card" data-order-id="${Number(order.id)}" data-status="${esc(order.status)}">
         <header class="customer-order-top">
-          <div>
-            <span class="order-overline">Mã đơn hàng</span>
-            <b class="customer-order-code">${esc(order.order_code)}</b>
-            <span class="customer-order-date">Đặt ngày ${new Date(order.created_at).toLocaleDateString('vi-VN')}</span>
+          <div class="order-top-left">
+            <div class="order-code-row">
+              <b class="customer-order-code">${esc(order.order_code)}</b>
+              <button type="button" class="order-copy-btn" data-code="${esc(order.order_code)}" title="Sao chép mã đơn">Sao chép</button>
+            </div>
+            <span class="customer-order-date">Đặt lúc ${esc(dateText)} · ${itemCount} sản phẩm</span>
           </div>
-          <span class="customer-status ${info[1]}">${info[0]}</span>
+          <div class="order-top-badges">
+            <span class="customer-status ${info.cls}">${info.label}</span>
+            ${paymentBadge(order.payment_status)}
+          </div>
           <div class="customer-order-total">
             <span class="order-overline">Tổng thanh toán</span>
             <b>${money(order.total_amount)}</b>
@@ -125,37 +148,43 @@
 
         <footer class="customer-order-bottom">
           <div class="delivery-info">
-            <i><svg class="ui-icon" aria-hidden="true"><use href="/static/icons/ui-icons.svg#pin"></use></svg></i>
-            <p>
-              <b>Giao tới:</b> ${esc(order.recipient_name || '')} · ${esc(order.recipient_phone || '')}<br>
-              ${esc(order.shipping_address || 'Chưa cập nhật địa chỉ')}
-            </p>
+            <span class="delivery-pin">📍</span>
+            <div>
+              <b>${esc(order.recipient_name || 'Người nhận')} · ${esc(order.recipient_phone || '')}</b>
+              <p>${esc(order.shipping_address || 'Chưa cập nhật địa chỉ giao hàng')}</p>
+            </div>
           </div>
           <div class="order-actions">
-            <button type="button" class="pill light order-detail-toggle" aria-expanded="false" aria-controls="${detailId}">Xem chi tiết đơn hàng</button>
-            ${cancel}
-            ${reorder}
+            <button type="button" class="order-btn order-btn-ghost order-detail-toggle" aria-expanded="false" aria-controls="${detailId}">Chi tiết đơn</button>
+            ${order.status === 'PENDING' ? `<button type="button" class="order-btn order-btn-danger cancel-order" data-id="${Number(order.id)}">Hủy đơn</button>` : ''}
+            ${order.status === 'COMPLETED' ? `<button type="button" class="order-btn order-btn-ghost print-order" data-id="${Number(order.id)}">🖨️ In hóa đơn</button>` : ''}
+            ${order.status === 'COMPLETED' ? `<button type="button" class="order-btn order-btn-primary reorder" data-id="${Number(order.id)}">Mua lại</button>` : ''}
           </div>
         </footer>
+
         <div class="customer-order-detail" id="${detailId}" hidden>
-          <section>
-            <h4>Thông tin đơn hàng</h4>
-            <p><b>Người nhận:</b> ${esc(order.recipient_name || 'Chưa cập nhật')}</p>
-            <p><b>Số điện thoại:</b> ${esc(order.recipient_phone || 'Chưa cập nhật')}</p>
-            <p><b>Địa chỉ giao:</b> ${esc(order.shipping_address || 'Chưa cập nhật')}</p>
-            <p><b>Thanh toán:</b> ${order.payment_status === 'PAID' ? 'Đã thanh toán' : order.payment_status === 'REFUNDED' ? 'Đã hoàn tiền' : 'Chưa thanh toán'}</p>
-            ${order.tracking_code ? `<p><b>Mã vận đơn:</b> ${esc(order.tracking_code)}</p>` : ''}
-            <h4>Lịch sử xử lý</h4>
-            <ol class="customer-order-history">${history || '<li>Chưa có cập nhật.</li>'}</ol>
+          <section class="order-detail-col">
+            <h4>Lịch sử trạng thái</h4>
+            <ol class="customer-order-history">${history || '<li><div class="timeline-body">Chưa có cập nhật mới.</div></li>'}</ol>
+            ${(order.shipping_carrier || order.tracking_code) ? `
+              <div class="order-tracking-box">
+                <b>${esc(order.shipping_carrier || 'Đơn vị vận chuyển')}</b>
+                <span>Mã vận đơn: <code>${esc(order.tracking_code || 'Đang cập nhật')}</code></span>
+              </div>
+            ` : ''}
           </section>
-          <section>
+          <section class="order-detail-col">
             <h4>Chi tiết thanh toán</h4>
             <div class="customer-finance">
-              <span>Tạm tính <b>${money(order.subtotal)}</b></span>
-              ${order.coupon_code ? `<span>Mã ưu đãi <b>${esc(order.coupon_code)}</b></span>` : ''}
-              ${Number(order.discount_amount) ? `<span>Giảm giá <b>−${money(order.discount_amount)}</b></span>` : ''}
-              <span>Vận chuyển <b>${Number(order.shipping_fee) ? money(order.shipping_fee) : 'Miễn phí'}</b></span>
-              <strong>Tổng thanh toán <b>${money(order.total_amount)}</b></strong>
+              <div><span>Tạm tính</span><b>${money(order.subtotal)}</b></div>
+              ${order.coupon_code ? `<div><span>Mã ưu đãi</span><b>${esc(order.coupon_code)}</b></div>` : ''}
+              ${Number(order.discount_amount) ? `<div><span>Giảm giá</span><b class="text-discount">−${money(order.discount_amount)}</b></div>` : ''}
+              <div><span>Phí vận chuyển</span><b>${Number(order.shipping_fee) ? money(order.shipping_fee) : 'Miễn phí'}</b></div>
+              <div class="finance-total"><span>Tổng cộng</span><b>${money(order.total_amount)}</b></div>
+            </div>
+            <div class="order-detail-meta">
+              <span><b>Phương thức:</b> ${esc(order.payment_method || 'COD')}</span>
+              <span><b>Thanh toán:</b> ${order.payment_status === 'PAID' ? 'Đã thanh toán' : order.payment_status === 'REFUNDED' ? 'Đã hoàn tiền' : 'Chưa thanh toán'}</span>
             </div>
           </section>
         </div>
@@ -163,12 +192,110 @@
     `;
   };
 
-  async function reorderItems(encoded) {
-    for (const item of JSON.parse(decodeURIComponent(encoded))) {
+  function showCancelDialog(order, onConfirm) {
+    document.querySelector('#cancel-order-dialog')?.remove();
+    const dialog = document.createElement('div');
+    dialog.id = 'cancel-order-dialog';
+    dialog.className = 'cancel-order-modal';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.innerHTML = `
+      <div class="cancel-modal-backdrop"></div>
+      <div class="cancel-modal-panel">
+        <header>
+          <h3>Hủy đơn hàng ${esc(order.order_code)}</h3>
+          <button type="button" class="cancel-modal-close" aria-label="Đóng">✕</button>
+        </header>
+        <div class="cancel-modal-body">
+          <p>Vui lòng chọn lý do hủy đơn (sách sẽ tự động hoàn lại kho):</p>
+          <div class="cancel-reasons">
+            <label><input type="radio" name="cancel-reason" value="Muốn đổi địa chỉ giao hàng"><span>Muốn đổi địa chỉ giao hàng</span></label>
+            <label><input type="radio" name="cancel-reason" value="Đặt nhầm số lượng hoặc sản phẩm"><span>Đặt nhầm số lượng hoặc sản phẩm</span></label>
+            <label><input type="radio" name="cancel-reason" value="Muốn đổi phương thức thanh toán"><span>Muốn đổi phương thức thanh toán</span></label>
+            <label><input type="radio" name="cancel-reason" value="Đổi ý, không muốn mua nữa"><span>Đổi ý, không muốn mua nữa</span></label>
+            <label><input type="radio" name="cancel-reason" value="other"><span>Lý do khác</span></label>
+          </div>
+          <textarea id="cancel-reason-other" placeholder="Nhập lý do cụ thể…" rows="3" hidden></textarea>
+        </div>
+        <footer>
+          <button type="button" class="order-btn order-btn-ghost" id="cancel-modal-dismiss">Giữ lại đơn</button>
+          <button type="button" class="order-btn order-btn-danger-solid" id="cancel-modal-confirm">Xác nhận hủy đơn</button>
+        </footer>
+      </div>`;
+    document.body.appendChild(dialog);
+    requestAnimationFrame(() => dialog.classList.add('is-open'));
+
+    const close = () => {
+      dialog.classList.remove('is-open');
+      setTimeout(() => dialog.remove(), 220);
+    };
+    dialog.querySelector('.cancel-modal-close').onclick = close;
+    dialog.querySelector('#cancel-modal-dismiss').onclick = close;
+    dialog.querySelector('.cancel-modal-backdrop').onclick = close;
+
+    dialog.querySelectorAll('[name="cancel-reason"]').forEach(radio => {
+      radio.onchange = () => {
+        dialog.querySelector('#cancel-reason-other').hidden = radio.value !== 'other';
+      };
+    });
+
+    dialog.querySelector('#cancel-modal-confirm').onclick = async () => {
+      const selected = dialog.querySelector('[name="cancel-reason"]:checked');
+      if (!selected) {
+        dialog.querySelector('.cancel-reasons').style.outline = '2px solid #c65a3a';
+        return;
+      }
+      const reason = selected.value === 'other'
+        ? (dialog.querySelector('#cancel-reason-other').value.trim() || 'Khách hàng yêu cầu hủy')
+        : selected.value;
+      close();
+      await onConfirm(reason);
+    };
+  }
+
+  function printOrder(order) {
+    const printWin = window.open('', '_blank', 'width=720,height=820');
+    if (!printWin) return;
+    printWin.document.write(`<!DOCTYPE html><html lang="vi"><head>
+      <meta charset="utf-8"><title>Hóa đơn ${esc(order.order_code)}</title>
+      <style>
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{font-family:Arial,sans-serif;font-size:13px;color:#1f2937;padding:28px;max-width:640px;margin:0 auto}
+        .header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px;border-bottom:2px solid #1F3D2E;padding-bottom:14px}
+        .brand{font-size:22px;font-weight:800;color:#1F3D2E}.brand small{display:block;font-size:11px;font-weight:400;color:#6b7280}
+        .meta{text-align:right}.meta b{font-size:15px}.meta p{font-size:12px;color:#6b7280;margin-top:2px}
+        table{width:100%;border-collapse:collapse;margin:18px 0}
+        th{background:#1F3D2E;color:#fff;padding:9px 12px;font-size:12px;text-align:left}
+        td{padding:9px 12px;border-bottom:1px solid #e5e7eb;font-size:13px}
+        .total-row td{font-weight:700;border-top:2px solid #1F3D2E}
+        .footer{margin-top:24px;padding-top:14px;border-top:1px solid #e5e7eb;font-size:11px;color:#6b7280;text-align:center}
+      </style>
+    </head><body>
+      <div class="header">
+        <div class="brand">TRẠM SÁCH<small>tramsach.vn · admintramsach@gmail.com</small></div>
+        <div class="meta"><b>HÓA ĐƠN ĐƠN HÀNG</b><p>Mã: ${esc(order.order_code)}</p><p>Ngày: ${new Date(order.created_at).toLocaleDateString('vi-VN')}</p></div>
+      </div>
+      <p><b>Người nhận:</b> ${esc(order.recipient_name || '')} · ${esc(order.recipient_phone || '')}</p>
+      <p style="margin-top:4px"><b>Địa chỉ:</b> ${esc(order.shipping_address || '')}</p>
+      <table>
+        <tr><th>Tên sách</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr>
+        ${(order.items || []).map(it => `<tr><td>${esc(it.title)}</td><td>${it.quantity}</td><td>${money(it.unit_price)}</td><td>${money(Number(it.unit_price) * Number(it.quantity))}</td></tr>`).join('')}
+        <tr class="total-row"><td colspan="3">Tổng thanh toán</td><td>${money(order.total_amount)}</td></tr>
+      </table>
+      <div class="footer">Cảm ơn bạn đã tin tưởng và đồng hành cùng Trạm Sách!</div>
+    </body></html>`);
+    printWin.document.close();
+    setTimeout(() => printWin.print(), 350);
+  }
+
+  async function reorderItems(order) {
+    for (const item of (order.items || [])) {
       await request('/api/items/cart', {
         method: 'POST',
         body: JSON.stringify({
           workId: item.work_id,
+          quantity: item.quantity || 1,
+          selected: true,
           title: item.title,
           authors: item.authors,
           cover: item.cover_url
@@ -176,6 +303,111 @@
       });
     }
     location.assign('/cart');
+  }
+
+  let allOrders = [];
+  let activeFilter = 'ALL';
+  let searchQuery = '';
+
+  function filterOrders() {
+    const q = searchQuery.trim().toLowerCase();
+    return allOrders.filter(order => {
+      if (activeFilter === 'PENDING' && order.status !== 'PENDING') return false;
+      if (activeFilter === 'IN_PROGRESS' && !['CONFIRMED', 'PREPARING', 'SHIPPING'].includes(order.status)) return false;
+      if (activeFilter === 'COMPLETED' && order.status !== 'COMPLETED') return false;
+      if (activeFilter === 'CANCELLED' && order.status !== 'CANCELLED') return false;
+      if (q) {
+        const matchCode = String(order.order_code || '').toLowerCase().includes(q);
+        const matchBook = (order.items || []).some(it => String(it.title || '').toLowerCase().includes(q));
+        if (!matchCode && !matchBook) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderOrderList() {
+    const listEl = document.querySelector('#orders-list-container');
+    if (!listEl) return;
+    const filtered = filterOrders();
+    if (!filtered.length) {
+      listEl.innerHTML = `
+        <div class="orders-empty-filter">
+          <div class="empty-icon">📦</div>
+          <h3>Không tìm thấy đơn hàng nào</h3>
+          <p>${searchQuery ? `Không có đơn nào khớp với "${esc(searchQuery)}".` : 'Hiện chưa có đơn hàng ở trạng thái này.'}</p>
+        </div>
+      `;
+      return;
+    }
+    listEl.innerHTML = filtered.map(orderMarkup).join('');
+    bindCardEvents(listEl);
+  }
+
+  function bindCardEvents(scope) {
+    scope.querySelectorAll('.order-copy-btn').forEach(btn => {
+      btn.onclick = () => {
+        const code = btn.dataset.code || '';
+        navigator.clipboard?.writeText(code).catch(() => {});
+        btn.textContent = 'Đã chép ✓';
+        setTimeout(() => { btn.textContent = 'Sao chép'; }, 1500);
+      };
+    });
+
+    scope.querySelectorAll('.order-detail-toggle').forEach(button => {
+      button.onclick = () => {
+        const detail = document.getElementById(button.getAttribute('aria-controls'));
+        if (!detail) return;
+        const open = detail.hidden;
+        detail.hidden = !open;
+        button.setAttribute('aria-expanded', String(open));
+        button.textContent = open ? 'Ẩn chi tiết' : 'Chi tiết đơn';
+      };
+    });
+
+    scope.querySelectorAll('.cancel-order').forEach(button => {
+      button.onclick = () => {
+        const order = allOrders.find(o => Number(o.id) === Number(button.dataset.id));
+        if (!order) return;
+        showCancelDialog(order, async reason => {
+          button.disabled = true;
+          button.textContent = 'Đang hủy…';
+          try {
+            await request(`/api/orders/${order.id}/cancel`, {
+              method: 'PATCH',
+              body: JSON.stringify({ reason })
+            });
+            await boot();
+          } catch (error) {
+            button.disabled = false;
+            button.textContent = 'Hủy đơn';
+            if (window.toast) window.toast({ title: 'Không thể hủy đơn', message: error.message, kind: 'error' });
+            else alert(error.message);
+          }
+        });
+      };
+    });
+
+    scope.querySelectorAll('.reorder').forEach(button => {
+      button.onclick = () => {
+        const order = allOrders.find(o => Number(o.id) === Number(button.dataset.id));
+        if (!order) return;
+        button.disabled = true;
+        button.textContent = 'Đang thêm…';
+        reorderItems(order).catch(error => {
+          button.disabled = false;
+          button.textContent = 'Mua lại';
+          if (window.toast) window.toast({ title: 'Không thể đặt lại đơn', message: error.message, kind: 'error' });
+          else alert(error.message);
+        });
+      };
+    });
+
+    scope.querySelectorAll('.print-order').forEach(button => {
+      button.onclick = () => {
+        const order = allOrders.find(o => Number(o.id) === Number(button.dataset.id));
+        if (order) printOrder(order);
+      };
+    });
   }
 
   async function boot() {
@@ -203,65 +435,100 @@
         if (typeof window.updateCartCount === 'function') window.updateCartCount();
       }
 
-      const orders = await request('/api/orders');
-      const total = orders.reduce((sum, order) => sum + Number(order.total_amount || 0), 0);
+      allOrders = await request('/api/orders');
+      const totalSpent = allOrders
+        .filter(o => o.status !== 'CANCELLED')
+        .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+      const countPending = allOrders.filter(o => o.status === 'PENDING').length;
+      const countProgress = allOrders.filter(o => ['CONFIRMED', 'PREPARING', 'SHIPPING'].includes(o.status)).length;
+      const countDone = allOrders.filter(o => o.status === 'COMPLETED').length;
+      const countCancel = allOrders.filter(o => o.status === 'CANCELLED').length;
 
       root.innerHTML = `
         <section class="orders-page">
-          <span class="eyebrow">TÀI KHOẢN CỦA TÔI</span>
-          <h1 class="page-title">Đơn hàng</h1>
-          <p class="orders-intro">Theo dõi tiến trình vận chuyển theo thời gian thực, hủy đơn chưa xác nhận hoặc đặt lại những đơn đã hoàn thành.</p>
-          ${orders.length ? `
-            <div class="orders-stats">
-              <div><b>${orders.length}</b><span>đơn hàng</span></div>
-              <div><b>${money(total)}</b><span>tổng giá trị đã đặt</span></div>
+          <div class="orders-hero">
+            <div>
+              <span class="eyebrow">TÀI KHOẢN CỦA TÔI</span>
+              <h1 class="orders-title">Đơn hàng của bạn</h1>
+              <p class="orders-intro">Theo dõi tiến trình vận chuyển, quản lý đơn đang chờ hoặc đặt lại các cuốn sách yêu thích.</p>
             </div>
-            ${orders.map(orderMarkup).join('')}
+            <a class="order-btn order-btn-primary" href="/books">+ Tiếp tục mua sách</a>
+          </div>
+
+          ${allOrders.length ? `
+            <div class="orders-kpi-grid">
+              <div class="orders-kpi-card">
+                <span class="kpi-label">Tổng đơn hàng</span>
+                <b class="kpi-value">${allOrders.length}</b>
+              </div>
+              <div class="orders-kpi-card">
+                <span class="kpi-label">Đang xử lý & giao</span>
+                <b class="kpi-value is-amber">${countPending + countProgress}</b>
+              </div>
+              <div class="orders-kpi-card">
+                <span class="kpi-label">Giao thành công</span>
+                <b class="kpi-value is-green">${countDone}</b>
+              </div>
+              <div class="orders-kpi-card">
+                <span class="kpi-label">Tổng chi tiêu</span>
+                <b class="kpi-value is-rust">${money(totalSpent)}</b>
+              </div>
+            </div>
+
+            <div class="orders-toolbar">
+              <div class="orders-filter-tabs" role="tablist">
+                <button type="button" class="orders-tab ${activeFilter === 'ALL' ? 'is-active' : ''}" data-filter="ALL">Tất cả <span>${allOrders.length}</span></button>
+                <button type="button" class="orders-tab ${activeFilter === 'PENDING' ? 'is-active' : ''}" data-filter="PENDING">Chờ xác nhận <span>${countPending}</span></button>
+                <button type="button" class="orders-tab ${activeFilter === 'IN_PROGRESS' ? 'is-active' : ''}" data-filter="IN_PROGRESS">Đang giao <span>${countProgress}</span></button>
+                <button type="button" class="orders-tab ${activeFilter === 'COMPLETED' ? 'is-active' : ''}" data-filter="COMPLETED">Hoàn thành <span>${countDone}</span></button>
+                <button type="button" class="orders-tab ${activeFilter === 'CANCELLED' ? 'is-active' : ''}" data-filter="CANCELLED">Đã hủy <span>${countCancel}</span></button>
+              </div>
+              <div class="orders-search-box">
+                <input type="search" id="orders-search-input" value="${esc(searchQuery)}" placeholder="Tìm mã đơn hoặc tên sách…">
+              </div>
+            </div>
+
+            <div id="orders-list-container"></div>
           ` : `
-            <div class="panel orders-empty">
-              <h2>Chưa có đơn hàng</h2>
-              <p>Những cuốn sách bạn đặt sẽ xuất hiện tại đây.</p>
-              <a class="btn-brand" href="/books">Khám phá kho sách</a>
+            <div class="orders-empty">
+              <div class="empty-icon">📚</div>
+              <h2>Bạn chưa có đơn hàng nào</h2>
+              <p>Những cuốn sách bạn đặt mua tại Trạm Sách sẽ hiển thị đầy đủ tại đây.</p>
+              <a class="order-btn order-btn-primary" href="/books">Khám phá kho sách ngay</a>
             </div>
           `}
         </section>
       `;
 
-      root.querySelectorAll('.reorder').forEach(button => {
-        button.onclick = () => reorderItems(button.dataset.items).catch(error => {
-          if (window.toast) window.toast({ title: 'Không thể đặt lại đơn', message: error.message, kind: 'error' });
-          else alert(error.message);
+      if (allOrders.length) {
+        document.querySelectorAll('.orders-tab').forEach(tab => {
+          tab.onclick = () => {
+            activeFilter = tab.dataset.filter;
+            document.querySelectorAll('.orders-tab').forEach(t => t.classList.toggle('is-active', t === tab));
+            renderOrderList();
+          };
         });
-      });
 
-      root.querySelectorAll('.order-detail-toggle').forEach(button => {
-        button.onclick = () => {
-          const detail = document.getElementById(button.getAttribute('aria-controls'));
-          if (!detail) return;
-          const open = detail.hidden;
-          detail.hidden = !open;
-          button.setAttribute('aria-expanded', String(open));
-          button.textContent = open ? 'Ẩn chi tiết đơn hàng' : 'Xem chi tiết đơn hàng';
-        };
-      });
+        const searchInput = document.querySelector('#orders-search-input');
+        if (searchInput) {
+          searchInput.oninput = () => {
+            searchQuery = searchInput.value;
+            renderOrderList();
+          };
+        }
 
-      root.querySelectorAll('.cancel-order').forEach(button => {
-        button.onclick = async () => {
-          if (!confirm('Bạn muốn hủy đơn này? Sách sẽ được hoàn lại kho.')) return;
-          button.disabled = true;
-          try {
-            await request(`/api/orders/${button.dataset.id}/cancel`, { method: 'PATCH', body: '{}' });
-            if (window.toast) window.toast({ title: 'Đã hủy đơn hàng thành công', message: 'Sách đã được hoàn lại kho.', kind: 'ok' });
-            await boot();
-          } catch (error) {
-            button.disabled = false;
-            if (window.toast) window.toast({ title: 'Không thể hủy đơn', message: error.message, kind: 'error' });
-            else alert(error.message);
-          }
-        };
-      });
-    } catch (_) {
-      location.assign('/login?next=/orders');
+        renderOrderList();
+      }
+    } catch (error) {
+      root.innerHTML = `
+        <section class="orders-page">
+          <div class="orders-empty">
+            <h2>Không thể tải danh sách đơn hàng</h2>
+            <p>${esc(error.message)}</p>
+            <a class="order-btn order-btn-primary" href="/orders">Thử lại</a>
+          </div>
+        </section>
+      `;
     }
   }
 

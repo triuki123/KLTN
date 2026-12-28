@@ -269,51 +269,17 @@
       </div>
     </section>
 
-    <!-- 💬 KHỐI ĐỘC GIẢ NÓI GÌ VỀ TRẠM SÁCH -->
-    <section class="home-testimonials-section">
+    <!-- 💬 KHỐI ĐỘC GIẢ NÓI GÌ VỀ TRẠM SÁCH (Dữ liệu thật do Admin chọn từ /admin/reviews) -->
+    <section class="home-testimonials-section" id="home-testimonials-section" hidden>
       <div class="home-testimonials-inner">
         <div class="home-section-head">
           <div>
             <span class="eyebrow">CỘNG ĐỒNG YÊU SÁCH</span>
             <h2>Độc giả nói gì về Trạm Sách</h2>
           </div>
-          <span class="home-trust-rating">⭐ 4.9/5 từ hơn 1.200 độc giả</span>
+          <span class="home-trust-rating" id="home-trust-rating"></span>
         </div>
-        <div class="home-testimonials-grid">
-          <article class="home-testimonial-card">
-            <div class="testimonial-stars">★★★★★</div>
-            <p>“Sách bọc bìa carton rất kỹ, gáy sách phẳng phiu không tì vết. Đặt hôm trước hôm sau đã nhận được rồi, sẽ ủng hộ Trạm Sách dài dài!”</p>
-            <div class="testimonial-author">
-              <span class="testimonial-avatar">TH</span>
-              <div>
-                <b>Thu Hà</b>
-                <small>Hà Nội · Đã mua <i>Muôn kiếp nhân sinh</i></small>
-              </div>
-            </div>
-          </article>
-          <article class="home-testimonial-card">
-            <div class="testimonial-stars">★★★★★</div>
-            <p>“Rất thích tính năng xem tồn kho thực tế, không sợ đặt rồi bị hủy đơn do hết hàng như các nơi khác. Giá tốt mà dịch vụ cực kỳ chu đáo.”</p>
-            <div class="testimonial-author">
-              <span class="testimonial-avatar">MQ</span>
-              <div>
-                <b>Minh Quân</b>
-                <small>TP.HCM · Đã mua <i>Tâm lý học về tiền</i></small>
-              </div>
-            </div>
-          </article>
-          <article class="home-testimonial-card">
-            <div class="testimonial-stars">★★★★★</div>
-            <p>“Giao diện web nhẹ nhàng hoài cổ rất hợp gu người mê sách. Voucher giảm giá lưu dễ dàng. 10/10 điểm cho Trạm Sách!”</p>
-            <div class="testimonial-author">
-              <span class="testimonial-avatar">TT</span>
-              <div>
-                <b>Thanh Trúc</b>
-                <small>Đà Nẵng · Đã mua <i>Cây cam ngọt của tôi</i></small>
-              </div>
-            </div>
-          </article>
-        </div>
+        <div class="home-testimonials-grid" id="home-testimonials-grid"></div>
       </div>
     </section>
 
@@ -756,4 +722,51 @@
     document.querySelector('#home-books').innerHTML = errorFallback;
     document.querySelector('#home-new-books').innerHTML = '';
   });
+
+  // Tải đánh giá nổi bật do Admin ghim lên Trang chủ
+  (async () => {
+    const section = document.querySelector('#home-testimonials-section');
+    const grid = document.querySelector('#home-testimonials-grid');
+    const ratingBadge = document.querySelector('#home-trust-rating');
+    if (!section || !grid) return;
+    try {
+      const payload = await fetchData('/api/featured-reviews');
+      const items = payload?.items || [];
+      const summary = payload?.summary || { total_reviews: 0, average_rating: 0 };
+      if (!items.length) {
+        section.hidden = true;
+        return;
+      }
+      if (ratingBadge) {
+        ratingBadge.textContent = summary.total_reviews > 0
+          ? `⭐ ${Number(summary.average_rating).toFixed(1)}/5 từ ${summary.total_reviews} đánh giá`
+          : '⭐ Đánh giá thực tế từ độc giả';
+      }
+      const initials = (name) => {
+        const parts = String(name || 'ĐG').trim().split(/\s+/).filter(Boolean);
+        if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+        return String(name || 'ĐG').trim().slice(0, 2).toUpperCase();
+      };
+      grid.innerHTML = items.map(item => {
+        const score = Math.max(1, Math.min(5, Number(item.rating) || 5));
+        const stars = '★'.repeat(score) + '☆'.repeat(5 - score);
+        return `
+          <article class="home-testimonial-card">
+            <div class="testimonial-stars" aria-label="${score} trên 5 sao">${stars}</div>
+            <p>“${esc(item.content)}”</p>
+            <div class="testimonial-author">
+              <span class="testimonial-avatar">${esc(initials(item.customer))}</span>
+              <div>
+                <b>${esc(item.customer)}</b>
+                <small>Đánh giá <a href="/books/${encodeURIComponent(item.work_id)}" style="color:inherit;text-decoration:underline !important;"><i>${esc(item.book)}</i></a></small>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+      section.hidden = false;
+    } catch (_) {
+      section.hidden = true;
+    }
+  })();
 })();

@@ -81,7 +81,6 @@
   color: #7a867f;
 }
 
-.header-search > button,
 .header-search button[type="submit"] {
   width: 34px !important;
   height: 34px !important;
@@ -102,15 +101,18 @@
   justify-content: center;
   transition: transform 0.15s, background 0.15s;
 }
-.header-search > button:hover,
 .header-search button[type="submit"]:hover {
   background: #234c38;
   transform: scale(1.05);
 }
 
+.header-search-clear[hidden] {
+  display: none !important;
+}
+
 .header-search-clear {
   position: absolute;
-  right: 48px;
+  right: 46px;
   top: 50%;
   transform: translateY(-50%);
   width: 22px;
@@ -119,14 +121,14 @@
   border-radius: 50%;
   background: rgba(17, 41, 31, 0.1);
   color: #55625b;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: all 0.15s;
+  transition: background 0.15s, color 0.15s;
 }
 .header-search-clear:hover {
   background: rgba(17, 41, 31, 0.22);
