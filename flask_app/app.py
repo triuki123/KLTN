@@ -172,7 +172,7 @@ def add_restored_admin_assets(response):
     return response
 
 ADMIN_LISTS = {
-    "account": "SELECT u.id,u.user_code,u.full_name,u.email,u.phone,r.name AS role,u.status,u.last_login_at,u.created_at FROM users u JOIN roles r ON r.id=u.role_id ORDER BY CASE WHEN r.code='ADMIN' THEN 0 ELSE 1 END,u.created_at DESC",
+    "account": "SELECT u.id,u.user_code,u.full_name,u.email,u.phone,r.name AS role,u.status,u.last_login_at,u.created_at FROM users u JOIN roles r ON r.id=u.role_id WHERE r.code='ADMIN' ORDER BY u.created_at DESC",
     "customers": "SELECT u.id,u.user_code,u.full_name,u.email,u.phone,u.status,u.created_at,COUNT(DISTINCT o.id) AS order_count,COALESCE(SUM(CASE WHEN o.status != 'CANCELLED' THEN o.total_amount ELSE 0 END), 0) AS total_spent FROM users u JOIN roles r ON r.id=u.role_id AND r.code='CUSTOMER' LEFT JOIN external_orders o ON o.user_id=u.id GROUP BY u.id ORDER BY u.created_at DESC",
     "categories": "SELECT id,name,slug,description,display_order,status,created_at FROM categories ORDER BY display_order,name",
     "authors": "SELECT id,name,slug,biography,status,created_at FROM authors ORDER BY created_at DESC",
@@ -236,6 +236,10 @@ def ensure_external_reviews_table():
             ) ENGINE=InnoDB""")
             cur.execute("SHOW COLUMNS FROM external_book_reviews LIKE 'hidden_reason'")
             if not cur.fetchone():cur.execute("ALTER TABLE external_book_reviews ADD COLUMN hidden_reason VARCHAR(500) NULL AFTER status")
+            cur.execute("SHOW INDEX FROM external_book_reviews WHERE Key_name='uq_external_review_user_book'")
+            if cur.fetchone():
+                cur.execute("ALTER TABLE external_book_reviews ADD INDEX idx_external_review_user (user_id)")
+                cur.execute("ALTER TABLE external_book_reviews DROP INDEX uq_external_review_user_book")
         con.commit()
     finally: con.close()
 
@@ -410,8 +414,6 @@ def categories_page(): return render_template("page.html", page="categories")
 def book_detail(work_id): return render_template("page.html", page="detail", work_id=work_id)
 @app.get("/login")
 def login_page():
-    if request.args:
-        return redirect(url_for("login_page"))
     return render_template("page.html", page="login")
 @app.get("/register")
 def register_page(): return render_template("page.html", page="register")
@@ -569,59 +571,6 @@ def book_combo_endpoint(work_id):
                     "is_custom": True,
                     "combo_title": custom_rows[0]["combo_title"] or "Thường được mua cùng nhau",
                     "discount_percent": custom_rows[0]["discount_percent"] or 10,
-                    "partner": partners[0],
-                    "partners": partners
-                })
-
-            # 2. Fallback: find top related books by same author or category
-            cur.execute("SELECT authors, category_id FROM external_book_inventory WHERE work_id=%s", (work_id,))
-            target = cur.fetchone()
-            author = (target.get("authors") or "").split(",")[0].strip() if target else ""
-            cat_id = target.get("category_id") if target else None
-
-            conds = ["i.status='ACTIVE'", "i.stock_quantity>0", "i.work_id!=%s"]
-            params = [work_id]
-            if author and cat_id:
-                conds.append("(i.authors LIKE %s OR i.category_id=%s)")
-                params.extend([f"%{author}%", cat_id])
-            elif author:
-                conds.append("i.authors LIKE %s")
-                params.append(f"%{author}%")
-            elif cat_id:
-                conds.append("i.category_id=%s")
-                params.append(cat_id)
-
-            cur.execute(f"""
-                SELECT i.work_id, i.title, i.authors, i.cover_url, i.selling_price, i.promotional_price, i.stock_quantity, i.sold_count
-                FROM external_book_inventory i
-                WHERE {' AND '.join(conds)}
-                ORDER BY i.sold_count DESC, i.is_featured DESC LIMIT 3
-            """, tuple(params))
-            fallback_rows = cur.fetchall()
-            if not fallback_rows:
-                cur.execute("""
-                    SELECT i.work_id, i.title, i.authors, i.cover_url, i.selling_price, i.promotional_price, i.stock_quantity, i.sold_count
-                    FROM external_book_inventory i
-                    WHERE i.status='ACTIVE' AND i.stock_quantity>0 AND i.work_id!=%s
-                    ORDER BY i.is_featured DESC, i.sold_count DESC LIMIT 3
-                """, (work_id,))
-                fallback_rows = cur.fetchall()
-
-            if fallback_rows:
-                partners = [{
-                    "work_id": r["work_id"],
-                    "workId": r["work_id"],
-                    "title": r["title"],
-                    "authors": r["authors"],
-                    "cover_url": r["cover_url"],
-                    "selling_price": json_value(r["selling_price"]),
-                    "promotional_price": json_value(r["promotional_price"]),
-                    "stock_quantity": r["stock_quantity"]
-                } for r in fallback_rows]
-                return jsonify(success=True, data={
-                    "is_custom": False,
-                    "combo_title": "Thường được mua cùng nhau",
-                    "discount_percent": 10,
                     "partner": partners[0],
                     "partners": partners
                 })
@@ -1514,18 +1463,60 @@ def external_book_reviews(work_id):
                 if len(content)>2000:return jsonify(success=False,message="Nhận xét không được vượt quá 2.000 ký tự."),422
                 cur.execute("SELECT 1 FROM external_book_inventory WHERE work_id=%s",(work_id,))
                 if not cur.fetchone():return jsonify(success=False,message="Không tìm thấy sản phẩm."),404
-                cur.execute("SELECT 1 FROM external_orders o JOIN external_order_items oi ON oi.order_id=o.id WHERE o.user_id=%s AND oi.work_id=%s AND o.status='COMPLETED' LIMIT 1",(session["user_id"],work_id))
-                if not cur.fetchone():return jsonify(success=False,message="Bạn chỉ có thể đánh giá sau khi đơn hàng chứa sản phẩm này đã hoàn tất."),403
-                cur.execute("INSERT INTO external_book_reviews(user_id,work_id,rating,content) VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE rating=VALUES(rating),content=VALUES(content),status='VISIBLE',updated_at=CURRENT_TIMESTAMP",(session["user_id"],work_id,rating,content))
+                cur.execute("INSERT INTO external_book_reviews(user_id,work_id,rating,content) VALUES(%s,%s,%s,%s)",(session["user_id"],work_id,rating,content))
                 con.commit()
+            cur.execute("""CREATE TABLE IF NOT EXISTS external_book_review_replies (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                review_id BIGINT UNSIGNED NOT NULL,
+                user_id BIGINT UNSIGNED NOT NULL,
+                content TEXT NOT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_review_replies_review (review_id, created_at),
+                CONSTRAINT fk_review_reply_review FOREIGN KEY(review_id) REFERENCES external_book_reviews(id) ON DELETE CASCADE,
+                CONSTRAINT fk_review_reply_user FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB""")
             cur.execute("SELECT r.id,r.rating,r.content,r.created_at,r.updated_at,u.full_name customer,EXISTS(SELECT 1 FROM external_orders o JOIN external_order_items oi ON oi.order_id=o.id WHERE o.user_id=r.user_id AND oi.work_id=r.work_id AND o.status='COMPLETED') verified_purchase FROM external_book_reviews r JOIN users u ON u.id=r.user_id WHERE r.work_id=%s AND r.status='VISIBLE' ORDER BY r.updated_at DESC",(work_id,))
             rows=cur.fetchall()
+            if rows:
+                r_ids=[r["id"] for r in rows]
+                placeholders=",".join(["%s"]*len(r_ids))
+                cur.execute(f"SELECT rp.id,rp.review_id,rp.content,rp.created_at,u.full_name author_name,ro.code author_role FROM external_book_review_replies rp JOIN users u ON u.id=rp.user_id JOIN roles ro ON ro.id=u.role_id WHERE rp.review_id IN ({placeholders}) ORDER BY rp.created_at ASC",tuple(r_ids))
+                reply_map={}
+                for rp in cur.fetchall():
+                    reply_map.setdefault(rp["review_id"],[]).append({k:json_value(v) for k,v in rp.items()})
+                for r in rows:
+                    r["replies"]=reply_map.get(r["id"],[])
             average=round(sum(row["rating"] for row in rows)/len(rows),1) if rows else 0
-            can_review=False
-            if session.get("user_id"):
-                cur.execute("SELECT 1 FROM external_orders o JOIN external_order_items oi ON oi.order_id=o.id WHERE o.user_id=%s AND oi.work_id=%s AND o.status='COMPLETED' LIMIT 1",(session["user_id"],work_id))
-                can_review=bool(cur.fetchone())
+            can_review=bool(session.get("user_id"))
             return jsonify(success=True,data={"items":rows,"average":average,"count":len(rows),"canReview":can_review,"signedIn":bool(session.get("user_id"))})
+    finally: con.close()
+
+@app.post("/api/reviews/<int:review_id>/replies")
+@api_user()
+def create_review_reply(review_id):
+    """Allow any logged-in user (or admin) to reply to a book review."""
+    data=request.get_json(silent=True) or {}
+    content=str(data.get("content") or "").strip()
+    if len(content)<2:return jsonify(success=False,message="Nội dung phản hồi cần ít nhất 2 ký tự."),422
+    if len(content)>1000:return jsonify(success=False,message="Nội dung phản hồi tối đa 1.000 ký tự."),422
+    con=db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("""CREATE TABLE IF NOT EXISTS external_book_review_replies (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                review_id BIGINT UNSIGNED NOT NULL,
+                user_id BIGINT UNSIGNED NOT NULL,
+                content TEXT NOT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_review_replies_review (review_id, created_at),
+                CONSTRAINT fk_review_reply_review FOREIGN KEY(review_id) REFERENCES external_book_reviews(id) ON DELETE CASCADE,
+                CONSTRAINT fk_review_reply_user FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB""")
+            cur.execute("SELECT id FROM external_book_reviews WHERE id=%s",(review_id,))
+            if not cur.fetchone():return jsonify(success=False,message="Không tìm thấy bình luận."),404
+            cur.execute("INSERT INTO external_book_review_replies(review_id,user_id,content) VALUES(%s,%s,%s)",(review_id,session["user_id"],content))
+            con.commit()
+        return jsonify(success=True,message="Đã gửi phản hồi."),201
     finally: con.close()
 
 @app.patch("/api/admin/reviews/<int:review_id>")

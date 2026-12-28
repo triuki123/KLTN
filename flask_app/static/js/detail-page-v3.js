@@ -754,7 +754,10 @@
     };
   }
 
-  async function loadReviews() {
+  let currentReviewPage = 1;
+  const REVIEWS_PER_PAGE = 3;
+
+  async function loadReviews(page = currentReviewPage) {
     try {
       const data = await api(`/api/books/${encodeURIComponent(workId)}/reviews`);
       document.querySelector('#review-summary').innerHTML = `<strong>${data.average || '0.0'}</strong><span>${stars(data.average || 0)} · ${data.count} nhận xét</span>`;
@@ -765,15 +768,111 @@
       if (quickCount) quickCount.textContent = `${Number(data.count || 0)} nhận xét`;
       if (quickStars) quickStars.innerHTML = stars(data.average || 0);
       const reviewItems = Array.isArray(data.items) ? data.items : [];
+      const totalPages = Math.max(1, Math.ceil(reviewItems.length / REVIEWS_PER_PAGE));
+      currentReviewPage = Math.min(Math.max(1, page), totalPages);
+      const pagedItems = reviewItems.slice((currentReviewPage - 1) * REVIEWS_PER_PAGE, currentReviewPage * REVIEWS_PER_PAGE);
       const ratingCounts = [5,4,3,2,1].map(rating => ({rating,count:reviewItems.filter(item => Number(item.rating) === rating).length}));
       const breakdownTotal = Math.max(Number(data.count || 0), reviewItems.length, 1);
       document.querySelector('#rating-breakdown').innerHTML = ratingCounts.map(row => `<div><span>${row.rating} sao</span><i><b style="width:${Math.round(row.count / breakdownTotal * 100)}%"></b></i><small>${row.count}</small></div>`).join('');
       const form = document.querySelector('#review-form');
       if (!data.canReview) {
         form.querySelectorAll('select,textarea,button').forEach(control => control.disabled = true);
-        form.querySelector('small').textContent = data.signedIn ? 'Bạn có thể đánh giá sau khi đơn hàng chứa sách này đã hoàn tất.' : 'Vui lòng đăng nhập và mua sách để gửi nhận xét.';
+        const nextUrl = `/login?next=${encodeURIComponent(location.pathname + '#review-section')}`;
+        form.querySelector('small').innerHTML = `Vui lòng đăng nhập để gửi nhận xét. <a href="${nextUrl}" class="btn-brand" style="display:inline-block;margin-top:10px;padding:9px 16px;font-size:13px;text-align:center;text-decoration:none;border-radius:10px;">Đăng nhập ngay →</a>`;
+      } else {
+        form.querySelectorAll('select,textarea,button').forEach(control => control.disabled = false);
+        form.querySelector('small').textContent = 'Bạn có thể gửi hoặc chỉnh sửa nhận xét của mình bất kỳ lúc nào.';
       }
-      document.querySelector('#review-list').innerHTML = reviewItems.length ? reviewItems.map(item => `<article class="review-item"><header><div class="review-avatar">${esc((item.customer || 'K')[0].toUpperCase())}</div><div><b>${esc(item.customer)} ${item.verified_purchase ? `<em class="verified-purchase">${icon('check')} Đã mua tại Trạm Sách</em>` : ''}</b><span class="review-stars">${stars(item.rating)}</span></div><time>${date(item.updated_at || item.created_at)}</time></header><p>${esc(item.content)}</p></article>`).join('') : '<div class="review-empty"><b>Chưa có nhận xét nào</b><p>Khách hàng đã hoàn tất đơn mua sách có thể chia sẻ cảm nhận tại đây.</p></div>';
+      const paginationHtml = totalPages > 1 ? `<div class="review-pagination">
+        <button type="button" class="review-page-btn" data-page="${currentReviewPage - 1}" ${currentReviewPage <= 1 ? 'disabled' : ''}>‹ Trước</button>
+        <span>Trang <b>${currentReviewPage}</b> / ${totalPages}</span>
+        <button type="button" class="review-page-btn" data-page="${currentReviewPage + 1}" ${currentReviewPage >= totalPages ? 'disabled' : ''}>Sau ›</button>
+      </div>` : '';
+      document.querySelector('#review-list').innerHTML = (pagedItems.length ? pagedItems.map(item => {
+        const replies = Array.isArray(item.replies) ? item.replies : [];
+        const repliesHtml = replies.length ? `<div class="review-replies">${replies.map(rp => {
+          const formattedReply = esc(rp.content).replace(/^(@[^\s]+(?:\s+[^\s]+){0,3})/, '<span class="reply-mention">$1</span>');
+          return `<div class="review-reply-item">
+            <div class="review-reply-head">
+              <b>${esc(rp.author_name)}</b>
+              ${rp.author_role === 'ADMIN' ? '<span class="reply-admin-badge">Quản trị viên</span>' : ''}
+              <time>${date(rp.created_at)}</time>
+            </div>
+            <p>${formattedReply}</p>
+            <div class="review-reply-actions">
+              <button type="button" class="review-reply-sub-btn" data-review-id="${item.id}" data-mention="${esc(rp.author_name)}">↩ Trả lời</button>
+            </div>
+          </div>`;
+        }).join('')}</div>` : '';
+        return `<article class="review-item" data-review-id="${item.id}">
+          <header>
+            <div class="review-avatar">${esc((item.customer || 'K')[0].toUpperCase())}</div>
+            <div class="review-author-meta">
+              <b>${esc(item.customer)} ${item.verified_purchase ? `<em class="verified-purchase">${icon('check')} Đã mua tại Trạm Sách</em>` : ''}</b>
+              <span class="review-stars">${stars(item.rating)}</span>
+            </div>
+            <time>${date(item.updated_at || item.created_at)}</time>
+          </header>
+          <p class="review-content">${esc(item.content)}</p>
+          <div class="review-actions-bar">
+            <button type="button" class="review-reply-toggle" data-review-id="${item.id}" data-mention="${esc(item.customer)}">↩ Trả lời${replies.length ? ` (${replies.length})` : ''}</button>
+          </div>
+          ${repliesHtml}
+          <form class="review-reply-form" data-review-id="${item.id}" hidden>
+            <input type="text" name="content" placeholder="Viết phản hồi của bạn..." required minlength="2" maxlength="1000">
+            <button type="submit" class="btn-brand">Gửi</button>
+          </form>
+        </article>`;
+      }).join('') + paginationHtml : '<div class="review-empty"><b>Chưa có nhận xét nào</b><p>Hãy là người đầu tiên chia sẻ cảm nhận về cuốn sách này.</p></div>');
+
+      document.querySelectorAll('.review-page-btn').forEach(btn => {
+        btn.onclick = () => {
+          const p = Number(btn.dataset.page);
+          if (p >= 1) loadReviews(p);
+        };
+      });
+      if (location.hash === '#review-section' && !window._scrolledToReview) {
+        window._scrolledToReview = true;
+        document.querySelector('#review-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      document.querySelectorAll('.review-reply-toggle, .review-reply-sub-btn').forEach(btn => {
+        btn.onclick = () => {
+          if (!data.signedIn) return location.assign(`/login?next=${encodeURIComponent(location.pathname + '#review-section')}`);
+          const formEl = document.querySelector(`.review-reply-form[data-review-id="${btn.dataset.reviewId}"]`);
+          if (formEl) {
+            formEl.hidden = false;
+            const inputEl = formEl.querySelector('input[name="content"]');
+            const mention = btn.dataset.mention ? `@${btn.dataset.mention} ` : '';
+            if (inputEl) {
+              inputEl.value = mention;
+              inputEl.focus();
+              inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+            }
+          }
+        };
+      });
+
+      document.querySelectorAll('.review-reply-form').forEach(replyForm => {
+        replyForm.onsubmit = async (e) => {
+          e.preventDefault();
+          const input = replyForm.querySelector('input[name="content"]');
+          const submit = replyForm.querySelector('button[type="submit"]');
+          const content = input?.value.trim() || '';
+          if (content.length < 2) return;
+          submit.disabled = true;
+          try {
+            await api(`/api/reviews/${replyForm.dataset.reviewId}/replies`, { method: 'POST', body: JSON.stringify({ content }) });
+            if (window.toast) window.toast({ title: 'Đã gửi phản hồi', kind: 'ok' });
+            await loadReviews();
+          } catch (err) {
+            if (err.status === 401) return location.assign(`/login?next=${encodeURIComponent(location.pathname + '#review-section')}`);
+            if (window.toast) window.toast({ title: 'Không thể gửi phản hồi', message: err.message, kind: 'error' });
+          } finally {
+            submit.disabled = false;
+          }
+        };
+      });
     } catch (error) { document.querySelector('#review-list').innerHTML = `<p class="message error">${esc(error.message)}</p>`; }
   }
 
@@ -827,8 +926,10 @@
         comboInfo = comboRes;
       } catch (_) {}
 
-      const partners = comboInfo?.partners?.length ? comboInfo.partners : (comboInfo?.partner ? [comboInfo.partner] : (related.slice(0, 3)));
+      const partners = comboInfo?.partners?.length ? comboInfo.partners : (comboInfo?.partner ? [comboInfo.partner] : []);
       const comboContainer = document.querySelector('#detail-combo');
+      const comboNavLink = document.querySelector('#detail-quick-nav a[href="#detail-combo"]');
+      if (comboNavLink) comboNavLink.hidden = !(currentBook && partners.length);
       if (currentBook && partners && partners.length && comboContainer) {
         const currentPrice = Number(currentBook.couponPrice || currentBook.price || 0);
         const discountPercent = comboInfo?.discount_percent ?? 10;

@@ -864,6 +864,42 @@
     };
   }
 
+  /* ── STICKY / FIXED NAVBAR ON SCROLL ── */
+  const announcementBar = document.querySelector('.announcement');
+  const headerSpacer = document.createElement('div');
+  headerSpacer.className = 'site-header-spacer';
+  headerSpacer.setAttribute('aria-hidden', 'true');
+  header.insertAdjacentElement('afterend', headerSpacer);
+
+  const syncFixedHeader = () => {
+    const headerVisible = window.getComputedStyle(header).display !== 'none';
+    if (!headerVisible) {
+      header.classList.remove('is-fixed');
+      headerSpacer.classList.remove('is-active');
+      headerSpacer.style.height = '0px';
+      return;
+    }
+    const triggerY = announcementBar ? announcementBar.offsetHeight : 0;
+    const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    if (scrollY > triggerY) {
+      if (!header.classList.contains('is-fixed')) {
+        headerSpacer.style.height = `${header.offsetHeight}px`;
+        headerSpacer.classList.add('is-active');
+        header.classList.add('is-fixed');
+      } else {
+        headerSpacer.style.height = `${header.offsetHeight}px`;
+      }
+    } else if (header.classList.contains('is-fixed')) {
+      header.classList.remove('is-fixed');
+      headerSpacer.classList.remove('is-active');
+      headerSpacer.style.height = '0px';
+    }
+  };
+
+  window.addEventListener('scroll', syncFixedHeader, { passive: true });
+  window.addEventListener('resize', syncFixedHeader, { passive: true });
+  syncFixedHeader();
+
   /* ── BACK TO TOP BUTTON ── */
   const backToTopBtn = document.createElement('button');
   backToTopBtn.type = 'button';

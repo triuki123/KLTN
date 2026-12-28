@@ -526,3 +526,241 @@
   color: #63756a;
 }
 
+
+/* Polish Admin Customers & generic Admin filter toolbars / inputs / tables */
+.admin-view .panel {
+  border-radius: 16px !important;
+  border: 1px solid rgba(17, 41, 31, 0.08) !important;
+  box-shadow: 0 4px 16px rgba(17, 41, 31, 0.035) !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.admin-view .row .panel:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(17, 41, 31, 0.06) !important;
+}
+
+.admin-view input[type="text"],
+.admin-view input[type="search"],
+.admin-view input[type="email"],
+.admin-view input[type="number"],
+.admin-view select:not([size]) {
+  height: 40px;
+  padding: 8px 12px;
+  border: 1.5px solid rgba(31, 61, 46, 0.14);
+  border-radius: 10px;
+  background: #fafaf7;
+  font-size: 13.5px;
+  color: #1f2d26;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.admin-view select[size] {
+  width: 100%;
+  height: auto !important;
+  min-height: 175px;
+  padding: 6px;
+  border: 1.5px solid rgba(31, 61, 46, 0.14);
+  border-radius: 10px;
+  background: #fafaf7;
+  font-size: 13px;
+  color: #1f2d26;
+  outline: none;
+}
+
+.admin-view select[size] option {
+  padding: 7px 10px;
+  border-radius: 6px;
+  margin-bottom: 2px;
+}
+
+#combo-form .form-control,
+#combo-form .form-select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#combo-form .input-group {
+  display: flex;
+  align-items: stretch;
+}
+
+#combo-form .input-group .form-control {
+  flex: 1;
+  min-width: 0;
+  border-radius: 10px 0 0 10px !important;
+}
+
+#combo-form .input-group-text {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  background: #eef3ef;
+  border: 1.5px solid rgba(31, 61, 46, 0.14);
+  border-left: 0;
+  border-radius: 0 10px 10px 0 !important;
+  font-weight: 700;
+  color: #1F3D2E;
+}
+
+.admin-view input:focus,
+.admin-view select:focus {
+  border-color: #C65A3A;
+  box-shadow: 0 0 0 3px rgba(198, 90, 58, 0.12);
+  background: #ffffff;
+}
+
+.admin-view .admin-table th {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #5a6b63;
+  background: #f8faf8;
+  padding: 12px 14px;
+}
+
+.admin-view .admin-table td {
+  padding: 12px 14px;
+  vertical-align: middle;
+  font-size: 13.5px;
+}
+
+/* Dedicated responsive UI for /admin/customers */
+.cust-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.cust-kpi-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid rgba(17, 41, 31, 0.08);
+  box-shadow: 0 4px 16px rgba(17, 41, 31, 0.035);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.cust-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(17, 41, 31, 0.06);
+}
+
+.cust-kpi-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  flex-shrink: 0;
+}
+.cust-kpi-icon.is-blue { background: #e0f2fe; color: #0284c7; }
+.cust-kpi-icon.is-amber { background: #fef3c7; color: #d97706; }
+.cust-kpi-icon.is-green { background: #dcfce7; color: #16a34a; }
+
+.cust-kpi-body small {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #63756a;
+  margin-bottom: 4px;
+}
+
+.cust-kpi-val {
+  font-size: 22px;
+  font-weight: 800;
+  color: #11291f;
+  line-height: 1.2;
+}
+
+.cust-kpi-val span {
+  font-size: 13px;
+  font-weight: 500;
+  color: #6d7f74;
+}
+
+.cust-kpi-body em {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: #6d7f74;
+  margin-top: 4px;
+}
+.cust-kpi-body em.is-green { color: #15803d; font-weight: 600; }
+
+.cust-toolbar {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 210px 210px;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 18px;
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid rgba(17, 41, 31, 0.08);
+  box-shadow: 0 4px 16px rgba(17, 41, 31, 0.035);
+}
+
+.cust-search-input,
+.cust-filter-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.cust-table-card {
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.cust-table-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(17, 41, 31, 0.08);
+  background: rgba(31, 61, 46, 0.025);
+}
+
+.cust-table-head small {
+  color: #63756a;
+  font-size: 12.5px;
+}
+
+@media (max-width: 1024px) {
+  .cust-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cust-toolbar {
+    grid-template-columns: 1fr 1fr;
+  }
+  .cust-search-input {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .cust-kpi-grid,
+  .cust-toolbar {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Clean padding for combo list header */
+.combo-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(17, 41, 31, 0.08);
+}

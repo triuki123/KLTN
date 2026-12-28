@@ -2444,3 +2444,292 @@ body[data-page="detail"] .detail-info h1 {
   font-size: clamp(24px, 2.4vw, 32px) !important;
   line-height: 1.25 !important;
 }
+
+/* Polished Review Cards + Nested Replies on Book Detail */
+.review-list {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+  align-items: stretch !important;
+}
+
+.review-item {
+  background: #ffffff !important;
+  border: 1.5px solid rgba(31, 61, 46, 0.1) !important;
+  border-radius: 16px !important;
+  padding: 18px 20px !important;
+  box-shadow: 0 3px 12px rgba(17, 41, 31, 0.03) !important;
+  min-height: auto !important;
+}
+
+.review-item header {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+  margin-bottom: 10px !important;
+}
+
+.review-author-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.review-stars {
+  color: #e69d24 !important;
+  font-size: 13.5px !important;
+  letter-spacing: 1px;
+}
+
+.review-content {
+  margin: 0 0 10px !important;
+  font-size: 14.5px !important;
+  line-height: 1.6 !important;
+  color: #24352c !important;
+}
+
+.review-actions-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.review-reply-toggle {
+  background: #f4f6f4;
+  border: 1px solid rgba(31, 61, 46, 0.12);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1F3D2E;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.review-reply-toggle:hover {
+  background: #e8ede9;
+}
+
+.review-replies {
+  margin-top: 12px;
+  padding-left: 16px;
+  border-left: 2.5px solid rgba(198, 90, 58, 0.25);
+  display: grid;
+  gap: 10px;
+}
+
+.review-reply-item {
+  background: #faf9f5;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.review-reply-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+}
+
+.review-reply-head time {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: #6d7f74;
+}
+
+.reply-admin-badge {
+  background: #1F3D2E;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.review-reply-item p {
+  margin: 0;
+  font-size: 13.5px;
+  color: #2f4037;
+  line-height: 1.5;
+}
+
+.review-reply-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.review-reply-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1.5px solid rgba(31, 61, 46, 0.15);
+  border-radius: 10px;
+  font-size: 13px;
+  background: #fafaf7;
+}
+
+.review-reply-form button {
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.reply-mention {
+  color: #C65A3A;
+  font-weight: 700;
+}
+
+.review-reply-actions {
+  margin-top: 4px;
+}
+
+.review-reply-sub-btn {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5a6b63;
+  cursor: pointer;
+}
+
+.review-reply-sub-btn:hover {
+  color: #C65A3A;
+  text-decoration: underline;
+}
+
+/* Polish Review Form ("Chia sẻ cảm nhận") + Review Pagination */
+#review-form {
+  background: #ffffff !important;
+  border: 1.5px solid rgba(31, 61, 46, 0.1) !important;
+  border-radius: 18px !important;
+  padding: 22px 20px !important;
+  box-shadow: 0 4px 18px rgba(17, 41, 31, 0.04) !important;
+}
+
+#review-form h3 {
+  font: 600 22px/1.25 'Lora', serif !important;
+  color: #1F3D2E !important;
+  margin: 0 0 14px !important;
+}
+
+#review-form label {
+  display: block !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  color: #1F3D2E !important;
+  margin-bottom: 12px !important;
+}
+
+#review-form select,
+#review-form textarea {
+  width: 100% !important;
+  margin-top: 6px !important;
+  padding: 10px 12px !important;
+  border: 1.5px solid rgba(31, 61, 46, 0.14) !important;
+  border-radius: 12px !important;
+  background: #fafaf7 !important;
+  font-size: 13.5px !important;
+  color: #1f2d26 !important;
+  box-sizing: border-box !important;
+}
+
+#review-form select:focus,
+#review-form textarea:focus {
+  border-color: #C65A3A !important;
+  background: #ffffff !important;
+  outline: none !important;
+  box-shadow: 0 0 0 3px rgba(198, 90, 58, 0.1) !important;
+}
+
+#review-form button[type="submit"] {
+  width: 100% !important;
+  padding: 12px 18px !important;
+  border-radius: 12px !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  margin-top: 4px !important;
+}
+
+#review-form small {
+  display: block !important;
+  margin-top: 10px !important;
+  font-size: 12px !important;
+  color: #63756a !important;
+  line-height: 1.5 !important;
+}
+
+.review-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+.review-page-btn {
+  padding: 7px 14px;
+  border: 1.5px solid rgba(31, 61, 46, 0.15);
+  border-radius: 10px;
+  background: #ffffff;
+  color: #1F3D2E;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.review-page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.review-pagination span {
+  font-size: 13px;
+  color: #5a6b63;
+}
+
+/* Prevent overflow when review comments or replies are very long or numerous */
+.review-item,
+.review-replies,
+.review-reply-item {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.review-content,
+.review-reply-item p {
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+
+.review-replies {
+  max-height: 340px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+@media (max-width: 768px) {
+  .review-layout,
+  .reviews-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .review-reply-form {
+    flex-direction: column;
+  }
+}
+
+/* Keep review form card compact instead of stretching to match tall review lists */
+#review-form {
+  align-self: start !important;
+}
+
+.review-reply-form[hidden] {
+  display: none !important;
+}

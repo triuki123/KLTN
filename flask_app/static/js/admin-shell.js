@@ -414,9 +414,12 @@
   }
   function orderCard(order) {
     const status=String(order.status || 'PENDING').toUpperCase();
+    const payStatus=String(order.payment_status || 'UNPAID').toUpperCase();
+    const payBadge=payStatus==='PAID' ? `<span class="badge-status status-completed" style="margin-right:6px;">✓ Đã thanh toán</span>` : payStatus==='REFUNDED' ? `<span class="badge-status status-cancelled" style="margin-right:6px;">Đã hoàn tiền</span>` : '';
+    const payText=payStatus==='PAID' ? 'Đã thanh toán' : payStatus==='REFUNDED' ? 'Đã hoàn tiền' : 'Chưa thanh toán';
     const action=nextAction[status];
     const items=(order.items || []).map(item=>`<div><span>${esc(item.title)} <small>\u00d7 ${item.quantity}</small></span><b>${money(Number(item.unit_price)*Number(item.quantity))}</b></div>`).join('') || '<span>Ch\u01b0a c\u00f3 chi ti\u1ebft s\u1ea3n ph\u1ea9m.</span>';
-    return `<article class="panel admin-order-card"><header><div><span class="eyebrow">${esc(order.order_code)}</span><h3>${esc(order.customer)}</h3><small>${date(order.created_at)}</small></div><div class="admin-order-total"><span class="badge-status status-${status==='COMPLETED'?'completed':status==='CANCELLED'?'cancelled':'shipping'}">${orderLabels[status] || esc(status)}</span><b>${money(order.total_amount)}</b></div></header><div class="admin-order-body"><div class="admin-order-meta"><span><b>Ng\u01b0\u1eddi nh\u1eadn:</b> ${esc(order.recipient_name)}</span><span><b>S\u1ed1 \u0111i\u1ec7n tho\u1ea1i:</b> ${esc(order.recipient_phone)}</span><span><b>Thanh to\u00e1n:</b> ${esc(order.payment_method || 'COD')}</span><span class="wide"><b>Giao t\u1edbi:</b> ${esc(order.shipping_address)}</span></div><div class="admin-order-items">${items}</div></div><footer>${action ? `<button class="btn-brand order-transition" data-id="${order.id}" data-status="${action[0]}">${action[1]} \u2192</button>` : `<span class="order-finished">${status==='COMPLETED'?'\u0110\u01a1n h\u00e0ng \u0111\u00e3 giao th\u00e0nh c\u00f4ng.':'\u0110\u01a1n h\u00e0ng \u0111\u00e3 h\u1ee7y.'}</span>`}</footer></article>`;
+    return `<article class="panel admin-order-card"><header><div><span class="eyebrow">${esc(order.order_code)}</span><h3>${esc(order.customer)}</h3><small>${date(order.created_at)}</small></div><div class="admin-order-total">${payBadge}<span class="badge-status status-${status==='COMPLETED'?'completed':status==='CANCELLED'?'cancelled':'shipping'}">${orderLabels[status] || esc(status)}</span><b>${money(order.total_amount)}</b></div></header><div class="admin-order-body"><div class="admin-order-meta"><span><b>Ng\u01b0\u1eddi nh\u1eadn:</b> ${esc(order.recipient_name)}</span><span><b>S\u1ed1 \u0111i\u1ec7n tho\u1ea1i:</b> ${esc(order.recipient_phone)}</span><span><b>Thanh to\u00e1n:</b> ${esc(order.payment_method || 'COD')} (${payText})</span><span class="wide"><b>Giao t\u1edbi:</b> ${esc(order.shipping_address)}</span></div><div class="admin-order-items">${items}</div></div><footer>${action ? `<button class="btn-brand order-transition" data-id="${order.id}" data-status="${action[0]}">${action[1]} \u2192</button>` : `<span class="order-finished">${status==='COMPLETED'?'\u0110\u01a1n h\u00e0ng \u0111\u00e3 giao th\u00e0nh c\u00f4ng.':'\u0110\u01a1n h\u00e0ng \u0111\u00e3 h\u1ee7y.'}</span>`}</footer></article>`;
   }
 
   const slugify = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\u0111/g,'d').replace(/\u0110/g,'D').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
@@ -446,10 +449,10 @@
   };
   const fieldMarkup=(field,value='')=>{const [name,label,type,required]=field;if(type==='textarea')return `<label class="col-md-6">${label}<textarea name="${name}" rows="3" ${required?'required':''}>${esc(value||'')}</textarea></label>`;if(type==='status'||type==='supplier-status'){const hidden=type==='status'?'HIDDEN':'INACTIVE';return `<label class="col-md-4">${label}<select name="${name}"><option value="ACTIVE" ${value!=='HIDDEN'&&value!=='INACTIVE'?'selected':''}>Ho\u1ea1t \u0111\u1ed9ng</option><option value="${hidden}" ${value===hidden?'selected':''}>T\u1ea1m \u1ea9n</option></select></label>`}return `<label class="col-md-6">${label}${required?' *':''}<input name="${name}" type="${type}" value="${esc(value||'')}" ${required?'required':''}></label>`};
   async function entities(){
-    const config=entityConfigs[module],rows=await api(`/api/admin/data/${module}`);
+    const config=entityConfigs[currentModule],rows=await api(`/api/admin/data/${currentModule}`);
     layout(`<span class="eyebrow">Qu\u1ea3n tr\u1ecb / S\u1ea3n ph\u1ea9m</span><h1 class="page-title">${config.title}</h1>${bookTools}<div class="d-flex justify-content-between align-items-center mb-4"><p class="mb-0">Th\u00eam, ch\u1ec9nh s\u1eeda v\u00e0 qu\u1ea3n l\u00fd tr\u1ea1ng th\u00e1i d\u1eef li\u1ec7u.</p><button id="add-entity" class="btn-brand">+ Th\u00eam m\u1edbi</button></div><div id="entity-editor"></div><div id="entity-message"></div><div class="panel table-responsive"><table class="admin-table"><thead><tr>${config.fields.map(field=>`<th>${field[1]}</th>`).join('')}<th>Thao t\u00e1c</th></tr></thead><tbody>${rows.map(row=>`<tr>${config.fields.map(field=>`<td>${field[0]==='status'?`<span class="badge-status">${row.status==='ACTIVE'?'Ho\u1ea1t \u0111\u1ed9ng':'T\u1ea1m \u1ea9n'}</span>`:esc(row[field[0]]||'\u2014')}</td>`).join('')}<td><div class="d-flex gap-2"><button class="pill light edit-entity" data-id="${row.id}">Ch\u1ec9nh s\u1eeda</button><button class="pill light delete-entity" data-id="${row.id}">X\u00f3a</button></div></td></tr>`).join('')}</tbody></table>${rows.length?'':'<p class="p-4">Ch\u01b0a c\u00f3 d\u1eef li\u1ec7u. H\u00e3y nh\u1ea5n “Th\u00eam m\u1edbi” \u0111\u1ec3 t\u1ea1o b\u1ea3n ghi \u0111\u1ea7u ti\u00ean.</p>'}</div>`);
-    const openEditor=row=>{const editing=Boolean(row);document.querySelector('#entity-editor').innerHTML=`<form id="entity-form" class="panel form-card mb-4"><h3>${editing?'Ch\u1ec9nh s\u1eeda':'Th\u00eam m\u1edbi'} ${config.title.toLowerCase()}</h3><div class="row">${config.fields.map(field=>fieldMarkup(field,row?.[field[0]])).join('')}</div><div id="entity-form-message"></div><button class="btn-brand">${editing?'L\u01b0u thay \u0111\u1ed5i':'T\u1ea1o m\u1edbi'}</button> <button id="cancel-entity" type="button" class="pill light">H\u1ee7y</button></form>`;const form=document.querySelector('#entity-form');const name=form.elements.name,slug=form.elements.slug;if(name&&slug&&!editing){let manual=false;slug.oninput=()=>manual=true;name.oninput=()=>{if(!manual)slug.value=slugify(name.value)}}document.querySelector('#cancel-entity').onclick=()=>document.querySelector('#entity-editor').innerHTML='';form.onsubmit=async event=>{event.preventDefault();try{await api(editing?`/api/admin/entities/${module}/${row.id}`:`/api/admin/data/${module}`,{method:editing?'PATCH':'POST',body:JSON.stringify(Object.fromEntries(new FormData(form)))});await entities()}catch(error){document.querySelector('#entity-form-message').innerHTML=`<p class="message error">${esc(error.message)}</p>`}};form.scrollIntoView({behavior:'smooth',block:'center'})};
-    document.querySelector('#add-entity').onclick=()=>openEditor(null);document.querySelectorAll('.edit-entity').forEach(button=>button.onclick=()=>openEditor(rows.find(row=>String(row.id)===button.dataset.id)));document.querySelectorAll('.delete-entity').forEach(button=>button.onclick=async()=>{const row=rows.find(item=>String(item.id)===button.dataset.id);if(!confirm(`X\u00f3a "${row.name}"? D\u1eef li\u1ec7u \u0111ang \u0111\u01b0\u1ee3c s\u1eed d\u1ee5ng s\u1ebd \u0111\u01b0\u1ee3c chuy\u1ec3n sang t\u1ea1m \u1ea9n.`))return;try{await api(`/api/admin/entities/${module}/${row.id}`,{method:'DELETE'});await entities()}catch(error){document.querySelector('#entity-message').innerHTML=`<p class="message error">${esc(error.message)}</p>`}});
+    const openEditor=row=>{const editing=Boolean(row);document.querySelector('#entity-editor').innerHTML=`<form id="entity-form" class="panel form-card mb-4"><h3>${editing?'Ch\u1ec9nh s\u1eeda':'Th\u00eam m\u1edbi'} ${config.title.toLowerCase()}</h3><div class="row">${config.fields.map(field=>fieldMarkup(field,row?.[field[0]])).join('')}</div><div id="entity-form-message"></div><button class="btn-brand">${editing?'L\u01b0u thay \u0111\u1ed5i':'T\u1ea1o m\u1edbi'}</button> <button id="cancel-entity" type="button" class="pill light">H\u1ee7y</button></form>`;const form=document.querySelector('#entity-form');const name=form.elements.name,slug=form.elements.slug;if(name&&slug&&!editing){let manual=false;slug.oninput=()=>manual=true;name.oninput=()=>{if(!manual)slug.value=slugify(name.value)}}document.querySelector('#cancel-entity').onclick=()=>document.querySelector('#entity-editor').innerHTML='';form.onsubmit=async event=>{event.preventDefault();try{await api(editing?`/api/admin/entities/${currentModule}/${row.id}`:`/api/admin/data/${currentModule}`,{method:editing?'PATCH':'POST',body:JSON.stringify(Object.fromEntries(new FormData(form)))});await entities()}catch(error){document.querySelector('#entity-form-message').innerHTML=`<p class="message error">${esc(error.message)}</p>`}};form.scrollIntoView({behavior:'smooth',block:'center'})};
+    document.querySelector('#add-entity').onclick=()=>openEditor(null);document.querySelectorAll('.edit-entity').forEach(button=>button.onclick=()=>openEditor(rows.find(row=>String(row.id)===button.dataset.id)));document.querySelectorAll('.delete-entity').forEach(button=>button.onclick=async()=>{const row=rows.find(item=>String(item.id)===button.dataset.id);if(!confirm(`X\u00f3a "${row.name}"? D\u1eef li\u1ec7u \u0111ang \u0111\u01b0\u1ee3c s\u1eed d\u1ee5ng s\u1ebd \u0111\u01b0\u1ee3c chuy\u1ec3n sang t\u1ea1m \u1ea9n.`))return;try{await api(`/api/admin/entities/${currentModule}/${row.id}`,{method:'DELETE'});await entities()}catch(error){document.querySelector('#entity-message').innerHTML=`<p class="message error">${esc(error.message)}</p>`}});
   }
 
   async function inventory(){
@@ -1222,9 +1225,9 @@
       </form>
 
       <div class="panel table-responsive" style="background:#fff;border-radius:16px;border:1px solid rgba(31,61,46,0.12);box-shadow:0 4px 20px rgba(0,0,0,0.04);">
-        <div class="p-3 border-bottom d-flex justify-content-between align-items-center" style="background:rgba(31,61,46,0.03);">
+        <div class="combo-list-head" style="background:rgba(31,61,46,0.03);">
           <b>Danh sách các gói Combo đã thiết lập (<span id="combo-count">${combosList.length}</span>)</b>
-          <span class="text-muted small">Các sách chưa cấu hình combo riêng sẽ tự động dùng thuật toán gợi ý thông minh</span>
+          <span class="text-muted small">Chỉ những sách được thiết lập tại đây mới hiển thị gói combo ngoài cửa hàng</span>
         </div>
         <table class="admin-table">
           <thead>
@@ -1610,68 +1613,56 @@
       <p class="mb-4 text-muted">Theo dõi danh sách khách hàng, lịch sử mua sắm, giá trị chi tiêu tích lũy và kiểm soát trạng thái tài khoản.</p>
 
       <!-- KPI Summary Cards -->
-      <div class="row g-3 mb-4">
-        <div class="col-md-4">
-          <div class="panel p-3 d-flex align-items-center gap-3" style="background:#fff;border-radius:14px;border:1px solid rgba(17,41,31,0.08);box-shadow:0 2px 8px rgba(0,0,0,0.02);">
-            <div style="width:48px;height:48px;border-radius:12px;background:#e0f2fe;color:#0284c7;display:grid;place-items:center;font-size:22px;flex-shrink:0;">👥</div>
-            <div>
-              <small class="text-muted text-uppercase fw-bold" style="font-size:11px;letter-spacing:0.5px;">Tổng khách hàng</small>
-              <div style="font-size:22px;font-weight:800;color:#11291f;line-height:1.2;">${totalCustomers} <span style="font-size:13px;font-weight:500;color:#6d7f74;">tài khoản</span></div>
-              <small class="text-success" style="font-size:11.5px;">✓ ${activeCustomers} đang hoạt động</small>
-            </div>
+      <div class="cust-kpi-grid">
+        <div class="cust-kpi-card">
+          <div class="cust-kpi-icon is-blue">👥</div>
+          <div class="cust-kpi-body">
+            <small>Tổng khách hàng</small>
+            <div class="cust-kpi-val">${totalCustomers} <span>tài khoản</span></div>
+            <em class="is-green">✓ ${activeCustomers} đang hoạt động</em>
           </div>
         </div>
 
-        <div class="col-md-4">
-          <div class="panel p-3 d-flex align-items-center gap-3" style="background:#fff;border-radius:14px;border:1px solid rgba(17,41,31,0.08);box-shadow:0 2px 8px rgba(0,0,0,0.02);">
-            <div style="width:48px;height:48px;border-radius:12px;background:#fef3c7;color:#d97706;display:grid;place-items:center;font-size:22px;flex-shrink:0;">🛍️</div>
-            <div>
-              <small class="text-muted text-uppercase fw-bold" style="font-size:11px;letter-spacing:0.5px;">Khách đã mua hàng</small>
-              <div style="font-size:22px;font-weight:800;color:#11291f;line-height:1.2;">${buyingCustomers} <span style="font-size:13px;font-weight:500;color:#6d7f74;">khách (${Math.round((buyingCustomers / (totalCustomers || 1)) * 100)}%)</span></div>
-              <small class="text-muted" style="font-size:11.5px;">Đã phát sinh đơn hàng thực tế</small>
-            </div>
+        <div class="cust-kpi-card">
+          <div class="cust-kpi-icon is-amber">🛍️</div>
+          <div class="cust-kpi-body">
+            <small>Khách đã mua hàng</small>
+            <div class="cust-kpi-val">${buyingCustomers} <span>khách (${Math.round((buyingCustomers / (totalCustomers || 1)) * 100)}%)</span></div>
+            <em>Đã phát sinh đơn hàng thực tế</em>
           </div>
         </div>
 
-        <div class="col-md-4">
-          <div class="panel p-3 d-flex align-items-center gap-3" style="background:#fff;border-radius:14px;border:1px solid rgba(17,41,31,0.08);box-shadow:0 2px 8px rgba(0,0,0,0.02);">
-            <div style="width:48px;height:48px;border-radius:12px;background:#dcfce7;color:#16a34a;display:grid;place-items:center;font-size:22px;flex-shrink:0;">💳</div>
-            <div>
-              <small class="text-muted text-uppercase fw-bold" style="font-size:11px;letter-spacing:0.5px;">Tổng chi tiêu tích lũy</small>
-              <div style="font-size:22px;font-weight:800;color:#11291f;line-height:1.2;">${money(totalSpentAll)}</div>
-              <small class="text-muted" style="font-size:11.5px;">Doanh thu từ tài khoản khách hàng</small>
-            </div>
+        <div class="cust-kpi-card">
+          <div class="cust-kpi-icon is-green">💳</div>
+          <div class="cust-kpi-body">
+            <small>Tổng chi tiêu tích lũy</small>
+            <div class="cust-kpi-val">${money(totalSpentAll)}</div>
+            <em>Doanh thu từ tài khoản khách hàng</em>
           </div>
         </div>
       </div>
 
       <!-- Filter & Search Toolbar -->
-      <div class="panel p-3 mb-4 d-flex gap-3 align-items-center flex-wrap" style="background:#fff;border-radius:14px;border:1px solid rgba(17,41,31,0.08);box-shadow:0 2px 8px rgba(0,0,0,0.02);">
-        <div class="flex-grow-1" style="min-width:240px;">
-          <input type="text" id="customer-search-input" class="form-control" placeholder="🔍 Tìm theo Họ tên, Email, Số điện thoại hoặc Mã KH..." style="border-radius:8px;font-size:13px;padding:9px 14px;">
-        </div>
-        <div style="min-width:170px;">
-          <select id="customer-status-filter" class="form-select" style="border-radius:8px;font-size:13px;padding:9px 12px;">
-            <option value="ALL">Tất cả trạng thái</option>
-            <option value="ACTIVE">🟢 Đang hoạt động (Active)</option>
-            <option value="LOCKED">🔴 Đã bị khóa (Locked)</option>
-          </select>
-        </div>
-        <div style="min-width:170px;">
-          <select id="customer-tier-filter" class="form-select" style="border-radius:8px;font-size:13px;padding:9px 12px;">
-            <option value="ALL">Tất cả phân hạng</option>
-            <option value="VIP">⭐ VIP (>500.000đ)</option>
-            <option value="MEMBER">🏷️ Thân thiết (Đã có đơn)</option>
-            <option value="NEW">🌱 Khách mới (Chưa có đơn)</option>
-          </select>
-        </div>
+      <div class="cust-toolbar">
+        <input type="text" id="customer-search-input" class="cust-search-input" placeholder="🔍 Tìm theo Họ tên, Email, Số điện thoại hoặc Mã KH...">
+        <select id="customer-status-filter" class="cust-filter-select">
+          <option value="ALL">Tất cả trạng thái</option>
+          <option value="ACTIVE">🟢 Đang hoạt động (Active)</option>
+          <option value="LOCKED">🔴 Đã bị khóa (Locked)</option>
+        </select>
+        <select id="customer-tier-filter" class="cust-filter-select">
+          <option value="ALL">Tất cả phân hạng</option>
+          <option value="VIP">⭐ VIP (>500.000đ)</option>
+          <option value="MEMBER">🏷️ Thân thiết (Đã có đơn)</option>
+          <option value="NEW">🌱 Khách mới (Chưa có đơn)</option>
+        </select>
       </div>
 
       <!-- Customers Table -->
-      <div class="panel table-responsive" style="background:#fff;border-radius:14px;border:1px solid rgba(17,41,31,0.08);box-shadow:0 2px 8px rgba(0,0,0,0.02);overflow:hidden;">
-        <div class="p-3 border-bottom d-flex justify-content-between align-items-center" style="background:rgba(31,61,46,0.02);">
+      <div class="panel table-responsive cust-table-card">
+        <div class="cust-table-head">
           <b>Danh sách khách hàng (<span id="customer-count">${totalCustomers}</span>)</b>
-          <small class="text-muted">Nhấn Khóa 🔒 để chặn tài khoản vi phạm hoặc Mở khóa 🔓 bất kỳ lúc nào</small>
+          <small>Nhấn Khóa 🔒 để chặn tài khoản vi phạm hoặc Mở khóa 🔓 bất kỳ lúc nào</small>
         </div>
         <table class="admin-table" id="customers-table">
           <thead>
