@@ -764,3 +764,120 @@
   padding: 16px 20px;
   border-bottom: 1px solid rgba(17, 41, 31, 0.08);
 }
+
+/* Keep sticky Admin sidebar below the fixed navbar */
+.admin-sidebar {
+  top: 102px !important;
+}
+
+/* Supported Banks Manager (/admin/account) */
+.admin-bank-add-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) auto;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 16px;
+}
+
+.admin-bank-add-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 !important;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #2c3e35;
+}
+
+.admin-bank-add-row input {
+  height: 42px;
+  margin: 0 !important;
+}
+
+.admin-bank-submit {
+  height: 42px !important;
+  min-height: 42px !important;
+  padding: 0 20px !important;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.admin-bank-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.admin-bank-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 12px;
+  background: #FAF8F5;
+  border: 1px solid rgba(31, 61, 46, 0.12);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.admin-bank-item:hover {
+  border-color: rgba(31, 61, 46, 0.28);
+  background: #ffffff;
+}
+
+.admin-bank-code {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #1F3D2E;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.admin-bank-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #24352c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.admin-bank-item .admin-del-bank {
+  flex: 0 0 24px !important;
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: rgba(180, 35, 24, 0.1) !important;
+  color: #b42318 !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.admin-bank-item .admin-del-bank:hover {
+  background: #b42318 !important;
+  color: #ffffff !important;
+}
+
+@media (max-width: 760px) {
+  .admin-bank-add-row {
+    grid-template-columns: 1fr;
+  }
+  .admin-bank-submit {
+    width: 100%;
+  }
+}

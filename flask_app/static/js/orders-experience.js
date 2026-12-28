@@ -29,10 +29,62 @@
     CANCELLED: { label: 'Đã hủy', cls: 'is-cancelled', group: 'CANCELLED' }
   };
 
-  const paymentBadge = status => {
+  let BANKS = [
+    { bin: 'VCB', name: 'Vietcombank' },
+    { bin: 'MB', name: 'MB Bank' },
+    { bin: 'TCB', name: 'Techcombank' }
+  ];
+
+  const paymentBadge = (status, refundStatus) => {
+    const ref = String(refundStatus || 'NONE').toUpperCase();
+    if (status === 'REFUNDED' || ref === 'COMPLETED') return '<span class="order-pay-badge is-refunded">✓ Đã hoàn tiền</span>';
+    if (ref === 'REQUESTED') return '<span class="order-pay-badge is-refund-pending">⏳ Chờ hoàn tiền</span>';
     if (status === 'PAID') return '<span class="order-pay-badge is-paid">✓ Đã thanh toán</span>';
-    if (status === 'REFUNDED') return '<span class="order-pay-badge is-refunded">↺ Đã hoàn tiền</span>';
     return '<span class="order-pay-badge is-unpaid">Chưa thanh toán</span>';
+  };
+
+  const refundBannerMarkup = order => {
+    const ref = String(order.refund_status || 'NONE').toUpperCase();
+    if (ref === 'REQUESTED') {
+      return `
+        <div class="order-refund-banner is-pending">
+          <span class="refund-banner-icon">⏳</span>
+          <div>
+            <b>Đang chờ quản trị viên hoàn tiền (${money(order.total_amount)})</b>
+            <p>Tài khoản nhận: <b>${esc(order.refund_bank_name || order.refund_bank_bin || '')} · ${esc(order.refund_account_no || '')}</b> (${esc(order.refund_account_name || '')})</p>
+            ${order.refund_reason ? `<p>Lý do: ${esc(order.refund_reason)}</p>` : ''}
+          </div>
+        </div>
+      `;
+    }
+    if (ref === 'COMPLETED') {
+      const receiptMarkup = order.refund_receipt_url
+        ? `<div class="refund-receipt-row"><a href="${esc(order.refund_receipt_url)}" target="_blank" rel="noopener" class="refund-receipt-chip"><img src="${esc(order.refund_receipt_url)}" alt="Biên lai hoàn tiền"><span>🧾 Xem biên lai chuyển tiền ↗</span></a></div>`
+        : '';
+      return `
+        <div class="order-refund-banner is-done">
+          <span class="refund-banner-icon">✓</span>
+          <div>
+            <b>Đã hoàn tiền thành công (${money(order.total_amount)})</b>
+            ${order.refund_account_no ? `<p>Chuyển về: <b>${esc(order.refund_bank_name || '')} · ${esc(order.refund_account_no || '')}</b> (${esc(order.refund_account_name || '')})</p>` : ''}
+            ${order.refund_note ? `<p>Ghi chú: ${esc(order.refund_note)}</p>` : ''}
+            ${receiptMarkup}
+          </div>
+        </div>
+      `;
+    }
+    if (ref === 'REJECTED') {
+      return `
+        <div class="order-refund-banner is-rejected">
+          <span class="refund-banner-icon">!</span>
+          <div>
+            <b>Yêu cầu đổi trả / hoàn tiền chưa được duyệt</b>
+            <p>Lý do từ Trạm Sách: ${esc(order.refund_note || 'Không đạt điều kiện đổi trả')}</p>
+          </div>
+        </div>
+      `;
+    }
+    return '';
   };
 
   const cover = item => item.cover_url
@@ -132,7 +184,7 @@
           </div>
           <div class="order-top-badges">
             <span class="customer-status ${info.cls}">${info.label}</span>
-            ${paymentBadge(order.payment_status)}
+            ${paymentBadge(order.payment_status, order.refund_status)}
           </div>
           <div class="customer-order-total">
             <span class="order-overline">Tổng thanh toán</span>
@@ -141,6 +193,7 @@
         </header>
 
         ${stepperMarkup(order)}
+        ${refundBannerMarkup(order)}
 
         <div class="customer-order-items">
           ${(order.items || []).map(itemMarkup).join('')}
@@ -157,6 +210,7 @@
           <div class="order-actions">
             <button type="button" class="order-btn order-btn-ghost order-detail-toggle" aria-expanded="false" aria-controls="${detailId}">Chi tiết đơn</button>
             ${order.status === 'PENDING' ? `<button type="button" class="order-btn order-btn-danger cancel-order" data-id="${Number(order.id)}">Hủy đơn</button>` : ''}
+            ${((order.status === 'COMPLETED' || (order.status === 'CANCELLED' && order.payment_status === 'PAID')) && !['REQUESTED', 'COMPLETED'].includes(String(order.refund_status || 'NONE').toUpperCase()) && order.payment_status !== 'REFUNDED') ? `<button type="button" class="order-btn order-btn-warning request-refund" data-id="${Number(order.id)}">↺ Đổi trả / Hoàn tiền</button>` : ''}
             ${order.status === 'COMPLETED' ? `<button type="button" class="order-btn order-btn-ghost print-order" data-id="${Number(order.id)}">🖨️ In hóa đơn</button>` : ''}
             ${order.status === 'COMPLETED' ? `<button type="button" class="order-btn order-btn-primary reorder" data-id="${Number(order.id)}">Mua lại</button>` : ''}
           </div>
@@ -192,8 +246,41 @@
     `;
   };
 
+  function bankFieldsMarkup() {
+    return `
+      <div class="refund-bank-box">
+        <div class="refund-bank-title">💳 Tài khoản ngân hàng nhận hoàn tiền</div>
+        <div class="refund-bank-grid">
+          <label>Ngân hàng *
+            <select id="refund-bank-bin" required>
+              <option value="">-- Chọn ngân hàng --</option>
+              ${BANKS.map(b => `<option value="${b.bin}" data-name="${esc(b.name)}">${esc(b.name)} (${b.bin})</option>`).join('')}
+            </select>
+          </label>
+          <label>Số tài khoản *
+            <input id="refund-account-no" type="text" inputmode="numeric" placeholder="VD: 0123456789" required>
+          </label>
+          <label class="wide">Tên chủ tài khoản (viết hoa không dấu) *
+            <input id="refund-account-name" type="text" placeholder="VD: NGUYEN VAN A" required>
+          </label>
+        </div>
+      </div>
+    `;
+  }
+
+  function readBankFields(dialog) {
+    const sel = dialog.querySelector('#refund-bank-bin');
+    const bin = sel?.value?.trim() || '';
+    const bankName = sel?.selectedOptions?.[0]?.dataset?.name || bin;
+    const accNo = (dialog.querySelector('#refund-account-no')?.value || '').trim();
+    const accName = (dialog.querySelector('#refund-account-name')?.value || '').trim().toUpperCase();
+    if (!bin || !accNo || !accName) return null;
+    return { refundBankBin: bin, refundBankName: bankName, refundAccountNo: accNo, refundAccountName: accName };
+  }
+
   function showCancelDialog(order, onConfirm) {
     document.querySelector('#cancel-order-dialog')?.remove();
+    const isPaid = String(order.payment_status || 'UNPAID').toUpperCase() === 'PAID';
     const dialog = document.createElement('div');
     dialog.id = 'cancel-order-dialog';
     dialog.className = 'cancel-order-modal';
@@ -207,7 +294,7 @@
           <button type="button" class="cancel-modal-close" aria-label="Đóng">✕</button>
         </header>
         <div class="cancel-modal-body">
-          <p>Vui lòng chọn lý do hủy đơn (sách sẽ tự động hoàn lại kho):</p>
+          <p>${isPaid ? `Đơn hàng này đã thanh toán <b>${money(order.total_amount)}</b>. Sau khi hủy, Trạm Sách sẽ chuyển khoản hoàn tiền về tài khoản bạn cung cấp.` : 'Vui lòng chọn lý do hủy đơn (sách sẽ tự động hoàn lại kho):'}</p>
           <div class="cancel-reasons">
             <label><input type="radio" name="cancel-reason" value="Muốn đổi địa chỉ giao hàng"><span>Muốn đổi địa chỉ giao hàng</span></label>
             <label><input type="radio" name="cancel-reason" value="Đặt nhầm số lượng hoặc sản phẩm"><span>Đặt nhầm số lượng hoặc sản phẩm</span></label>
@@ -215,11 +302,13 @@
             <label><input type="radio" name="cancel-reason" value="Đổi ý, không muốn mua nữa"><span>Đổi ý, không muốn mua nữa</span></label>
             <label><input type="radio" name="cancel-reason" value="other"><span>Lý do khác</span></label>
           </div>
-          <textarea id="cancel-reason-other" placeholder="Nhập lý do cụ thể…" rows="3" hidden></textarea>
+          <textarea id="cancel-reason-other" placeholder="Nhập lý do cụ thể…" rows="2" hidden></textarea>
+          ${isPaid ? bankFieldsMarkup() : ''}
+          <div id="cancel-modal-error" class="refund-modal-error"></div>
         </div>
         <footer>
           <button type="button" class="order-btn order-btn-ghost" id="cancel-modal-dismiss">Giữ lại đơn</button>
-          <button type="button" class="order-btn order-btn-danger-solid" id="cancel-modal-confirm">Xác nhận hủy đơn</button>
+          <button type="button" class="order-btn order-btn-danger-solid" id="cancel-modal-confirm">${isPaid ? 'Hủy đơn & Yêu cầu hoàn tiền' : 'Xác nhận hủy đơn'}</button>
         </footer>
       </div>`;
     document.body.appendChild(dialog);
@@ -240,16 +329,101 @@
     });
 
     dialog.querySelector('#cancel-modal-confirm').onclick = async () => {
+      const errBox = dialog.querySelector('#cancel-modal-error');
+      errBox.textContent = '';
       const selected = dialog.querySelector('[name="cancel-reason"]:checked');
       if (!selected) {
-        dialog.querySelector('.cancel-reasons').style.outline = '2px solid #c65a3a';
+        errBox.textContent = 'Vui lòng chọn lý do hủy đơn.';
         return;
       }
       const reason = selected.value === 'other'
         ? (dialog.querySelector('#cancel-reason-other').value.trim() || 'Khách hàng yêu cầu hủy')
         : selected.value;
+      let bankInfo = {};
+      if (isPaid) {
+        const parsed = readBankFields(dialog);
+        if (!parsed) {
+          errBox.textContent = 'Vui lòng nhập đầy đủ Ngân hàng, Số tài khoản và Tên chủ tài khoản nhận hoàn tiền.';
+          return;
+        }
+        bankInfo = parsed;
+      }
       close();
-      await onConfirm(reason);
+      await onConfirm({ reason, ...bankInfo });
+    };
+  }
+
+  function showRefundDialog(order, onConfirm) {
+    document.querySelector('#cancel-order-dialog')?.remove();
+    const dialog = document.createElement('div');
+    dialog.id = 'cancel-order-dialog';
+    dialog.className = 'cancel-order-modal';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.innerHTML = `
+      <div class="cancel-modal-backdrop"></div>
+      <div class="cancel-modal-panel">
+        <header>
+          <h3>Đổi trả / Hoàn tiền · ${esc(order.order_code)}</h3>
+          <button type="button" class="cancel-modal-close" aria-label="Đóng">✕</button>
+        </header>
+        <div class="cancel-modal-body">
+          <p>Số tiền hoàn dự kiến: <b style="color:#C65A3A">${money(order.total_amount)}</b>. Vui lòng chọn lý do và nhập tài khoản nhận chuyển khoản:</p>
+          <div class="cancel-reasons">
+            <label><input type="radio" name="refund-reason" value="Sách bị lỗi in ấn / thiếu trang"><span>Sách bị lỗi in ấn / thiếu trang</span></label>
+            <label><input type="radio" name="refund-reason" value="Sách bị móp méo, hư hỏng khi vận chuyển"><span>Sách bị móp méo, hư hỏng khi vận chuyển</span></label>
+            <label><input type="radio" name="refund-reason" value="Giao sai tựa sách hoặc thiếu số lượng"><span>Giao sai tựa sách hoặc thiếu số lượng</span></label>
+            <label><input type="radio" name="refund-reason" value="Đã chuyển khoản nhưng muốn hủy/trả đơn"><span>Đã chuyển khoản nhưng muốn hủy/trả đơn</span></label>
+            <label><input type="radio" name="refund-reason" value="other"><span>Lý do khác</span></label>
+          </div>
+          <textarea id="refund-reason-other" placeholder="Mô tả chi tiết tình trạng sách…" rows="2" hidden></textarea>
+          ${bankFieldsMarkup()}
+          <div id="refund-modal-error" class="refund-modal-error"></div>
+        </div>
+        <footer>
+          <button type="button" class="order-btn order-btn-ghost" id="refund-modal-dismiss">Đóng</button>
+          <button type="button" class="order-btn order-btn-primary" id="refund-modal-confirm">Gửi yêu cầu hoàn tiền</button>
+        </footer>
+      </div>`;
+    document.body.appendChild(dialog);
+    requestAnimationFrame(() => dialog.classList.add('is-open'));
+
+    const close = () => {
+      dialog.classList.remove('is-open');
+      setTimeout(() => dialog.remove(), 220);
+    };
+    dialog.querySelector('.cancel-modal-close').onclick = close;
+    dialog.querySelector('#refund-modal-dismiss').onclick = close;
+    dialog.querySelector('.cancel-modal-backdrop').onclick = close;
+
+    dialog.querySelectorAll('[name="refund-reason"]').forEach(radio => {
+      radio.onchange = () => {
+        dialog.querySelector('#refund-reason-other').hidden = radio.value !== 'other';
+      };
+    });
+
+    dialog.querySelector('#refund-modal-confirm').onclick = async () => {
+      const errBox = dialog.querySelector('#refund-modal-error');
+      errBox.textContent = '';
+      const selected = dialog.querySelector('[name="refund-reason"]:checked');
+      if (!selected) {
+        errBox.textContent = 'Vui lòng chọn lý do đổi trả / hoàn tiền.';
+        return;
+      }
+      const reason = selected.value === 'other'
+        ? dialog.querySelector('#refund-reason-other').value.trim()
+        : selected.value;
+      if (reason.length < 3) {
+        errBox.textContent = 'Vui lòng mô tả cụ thể lý do đổi trả.';
+        return;
+      }
+      const bankInfo = readBankFields(dialog);
+      if (!bankInfo) {
+        errBox.textContent = 'Vui lòng nhập đầy đủ Ngân hàng, Số tài khoản và Tên chủ tài khoản nhận hoàn tiền.';
+        return;
+      }
+      close();
+      await onConfirm({ reason, ...bankInfo });
     };
   }
 
@@ -312,9 +486,13 @@
   function filterOrders() {
     const q = searchQuery.trim().toLowerCase();
     return allOrders.filter(order => {
+      const refStatus = String(order.refund_status || 'NONE').toUpperCase();
+      const payStatus = String(order.payment_status || 'UNPAID').toUpperCase();
       if (activeFilter === 'PENDING' && order.status !== 'PENDING') return false;
       if (activeFilter === 'IN_PROGRESS' && !['CONFIRMED', 'PREPARING', 'SHIPPING'].includes(order.status)) return false;
       if (activeFilter === 'COMPLETED' && order.status !== 'COMPLETED') return false;
+      if (activeFilter === 'REFUND_PENDING' && refStatus !== 'REQUESTED') return false;
+      if (activeFilter === 'REFUNDED' && !(payStatus === 'REFUNDED' || refStatus === 'COMPLETED')) return false;
       if (activeFilter === 'CANCELLED' && order.status !== 'CANCELLED') return false;
       if (q) {
         const matchCode = String(order.order_code || '').toLowerCase().includes(q);
@@ -368,19 +546,42 @@
       button.onclick = () => {
         const order = allOrders.find(o => Number(o.id) === Number(button.dataset.id));
         if (!order) return;
-        showCancelDialog(order, async reason => {
+        showCancelDialog(order, async payload => {
           button.disabled = true;
           button.textContent = 'Đang hủy…';
           try {
             await request(`/api/orders/${order.id}/cancel`, {
               method: 'PATCH',
-              body: JSON.stringify({ reason })
+              body: JSON.stringify(payload)
             });
             await boot();
           } catch (error) {
             button.disabled = false;
             button.textContent = 'Hủy đơn';
             if (window.toast) window.toast({ title: 'Không thể hủy đơn', message: error.message, kind: 'error' });
+            else alert(error.message);
+          }
+        });
+      };
+    });
+
+    scope.querySelectorAll('.request-refund').forEach(button => {
+      button.onclick = () => {
+        const order = allOrders.find(o => Number(o.id) === Number(button.dataset.id));
+        if (!order) return;
+        showRefundDialog(order, async payload => {
+          button.disabled = true;
+          button.textContent = 'Đang gửi…';
+          try {
+            await request(`/api/orders/${order.id}/refund-request`, {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            });
+            await boot();
+          } catch (error) {
+            button.disabled = false;
+            button.textContent = '↺ Đổi trả / Hoàn tiền';
+            if (window.toast) window.toast({ title: 'Không thể gửi yêu cầu', message: error.message, kind: 'error' });
             else alert(error.message);
           }
         });
@@ -435,13 +636,22 @@
         if (typeof window.updateCartCount === 'function') window.updateCartCount();
       }
 
-      allOrders = await request('/api/orders');
+      const [ordersData, banksData] = await Promise.all([
+        request('/api/orders'),
+        request('/api/banks').catch(() => [])
+      ]);
+      if (Array.isArray(banksData) && banksData.length) {
+        BANKS = banksData.map(b => ({ bin: b.bank_code, name: b.bank_name }));
+      }
+      allOrders = ordersData;
       const totalSpent = allOrders
         .filter(o => o.status !== 'CANCELLED')
         .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
       const countPending = allOrders.filter(o => o.status === 'PENDING').length;
       const countProgress = allOrders.filter(o => ['CONFIRMED', 'PREPARING', 'SHIPPING'].includes(o.status)).length;
       const countDone = allOrders.filter(o => o.status === 'COMPLETED').length;
+      const countRefundPending = allOrders.filter(o => String(o.refund_status || 'NONE').toUpperCase() === 'REQUESTED').length;
+      const countRefunded = allOrders.filter(o => String(o.payment_status || '').toUpperCase() === 'REFUNDED' || String(o.refund_status || 'NONE').toUpperCase() === 'COMPLETED').length;
       const countCancel = allOrders.filter(o => o.status === 'CANCELLED').length;
 
       root.innerHTML = `
@@ -481,6 +691,8 @@
                 <button type="button" class="orders-tab ${activeFilter === 'PENDING' ? 'is-active' : ''}" data-filter="PENDING">Chờ xác nhận <span>${countPending}</span></button>
                 <button type="button" class="orders-tab ${activeFilter === 'IN_PROGRESS' ? 'is-active' : ''}" data-filter="IN_PROGRESS">Đang giao <span>${countProgress}</span></button>
                 <button type="button" class="orders-tab ${activeFilter === 'COMPLETED' ? 'is-active' : ''}" data-filter="COMPLETED">Hoàn thành <span>${countDone}</span></button>
+                <button type="button" class="orders-tab ${activeFilter === 'REFUND_PENDING' ? 'is-active' : ''}" data-filter="REFUND_PENDING">Chờ hoàn tiền <span>${countRefundPending}</span></button>
+                <button type="button" class="orders-tab ${activeFilter === 'REFUNDED' ? 'is-active' : ''}" data-filter="REFUNDED">Đã hoàn tiền <span>${countRefunded}</span></button>
                 <button type="button" class="orders-tab ${activeFilter === 'CANCELLED' ? 'is-active' : ''}" data-filter="CANCELLED">Đã hủy <span>${countCancel}</span></button>
               </div>
               <div class="orders-search-box">

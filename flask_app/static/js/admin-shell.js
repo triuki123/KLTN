@@ -404,22 +404,162 @@
   async function orders() {
     const rows = await api('/api/admin/orders-workflow');
     const delivering = rows.filter(row => !['COMPLETED','CANCELLED'].includes(String(row.status || 'PENDING').toUpperCase())).length;
-    layout(`<span class="eyebrow">Qu\u1ea3n tr\u1ecb / V\u1eadn h\u00e0nh</span><div class="section-head"><div><h1 class="page-title">\u0110\u01a1n h\u00e0ng</h1><p>Theo d\u00f5i \u0111\u01a1n \u0111ang giao v\u00e0 x\u00e1c nh\u1eadn khi kh\u00e1ch \u0111\u00e3 nh\u1eadn h\u00e0ng.</p></div><div class="admin-order-count">${delivering} \u0111\u01a1n \u0111ang giao</div></div><div id="order-feedback"></div><div class="admin-orders">${rows.map(order => orderCard(order)).join('') || '<div class="panel form-card">Ch\u01b0a c\u00f3 \u0111\u01a1n h\u00e0ng n\u00e0o.</div>'}</div>`);
+    const pendingRefunds = rows.filter(row => String(row.refund_status || 'NONE').toUpperCase() === 'REQUESTED').length;
+    layout(`<span class="eyebrow">Qu\u1ea3n tr\u1ecb / V\u1eadn h\u00e0nh</span><div class="section-head"><div><h1 class="page-title">\u0110\u01a1n h\u00e0ng</h1><p>Theo d\u00f5i \u0111\u01a1n \u0111ang giao, x\u00e1c nh\u1eadn giao h\u00e0ng v\u00e0 x\u1eed l\u00fd y\u00eau c\u1ea7u \u0111\u1ed5i tr\u1ea3 / ho\u00e0n ti\u1ec1n qua VietQR.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${pendingRefunds ? `<div class="admin-order-count" style="background:#fef3c7;color:#92400e;">⏳ ${pendingRefunds} chờ hoàn tiền</div>` : ''}<div class="admin-order-count">${delivering} \u0111\u01a1n \u0111ang giao</div></div></div><div id="order-feedback"></div><div class="admin-orders">${rows.map(order => orderCard(order)).join('') || '<div class="panel form-card">Ch\u01b0a c\u00f3 \u0111\u01a1n h\u00e0ng n\u00e0o.</div>'}</div>`);
     document.querySelectorAll('.order-transition').forEach(button => button.onclick = async () => {
       if (!window.confirm('X\u00e1c nh\u1eadn \u0111\u01a1n h\u00e0ng n\u00e0y \u0111\u00e3 giao th\u00e0nh c\u00f4ng?')) return;
       button.disabled = true;
       try { await api(`/api/admin/orders-workflow/${button.dataset.id}`,{method:'PATCH',body:JSON.stringify({status:button.dataset.status})}); await orders(); }
       catch(error) { document.querySelector('#order-feedback').innerHTML=`<p class="message error">${esc(error.message)}</p>`; button.disabled=false; }
     });
+    function openRefundConfirmModal(orderId, orderCode) {
+      document.querySelector('#admin-refund-modal')?.remove();
+      const modal = document.createElement('div');
+      modal.id = 'admin-refund-modal';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(17,41,31,0.52);display:grid;place-items:center;padding:16px;';
+      modal.innerHTML = `
+        <div style="width:min(460px,100%);background:#fff;border-radius:18px;padding:22px 24px;box-shadow:0 24px 60px rgba(0,0,0,0.24);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h3 style="margin:0;font-size:18px;color:#1F3D2E;">✓ Xác nhận hoàn tiền · ${esc(orderCode)}</h3>
+            <button type="button" id="refund-modal-x" style="border:0;background:transparent;font-size:18px;cursor:pointer;color:#6b7280;">✕</button>
+          </div>
+          <label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:12px;">
+            Ghi chú / Mã giao dịch ngân hàng
+            <input id="admin-refund-note" type="text" value="Đã chuyển khoản hoàn tiền qua VietQR" placeholder="VD: FT26362... Đã chuyển khoản thành công" style="width:100%;margin-top:6px;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;font-size:13px;">
+          </label>
+          <label style="display:block;font-size:13px;font-weight:600;color:#374151;margin-bottom:12px;">
+            Ảnh biên lai chuyển tiền (tùy chọn — hiển thị cho khách đối chiếu)
+            <input id="admin-refund-file" type="file" accept="image/png,image/jpeg,image/webp" style="width:100%;margin-top:6px;padding:8px;border:1px dashed #9ca3af;border-radius:10px;background:#f9fafb;font-size:12.5px;">
+          </label>
+          <div id="admin-refund-preview" style="display:none;margin-bottom:12px;text-align:center;background:#faf8f5;padding:10px;border-radius:12px;border:1px solid #e5e7eb;">
+            <img id="admin-refund-preview-img" alt="Xem trước biên lai" style="max-width:100%;max-height:220px;border-radius:8px;object-fit:contain;">
+          </div>
+          <div id="admin-refund-err" style="color:#b42318;font-size:12.5px;margin-bottom:10px;min-height:16px;"></div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" id="refund-modal-cancel" class="pill light">Hủy</button>
+            <button type="button" id="refund-modal-submit" class="btn-brand" style="background:#176a45;">✓ Xác nhận đã hoàn tiền</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+      const close = () => modal.remove();
+      modal.querySelector('#refund-modal-x').onclick = close;
+      modal.querySelector('#refund-modal-cancel').onclick = close;
+      modal.onclick = e => { if (e.target === modal) close(); };
+
+      const fileInput = modal.querySelector('#admin-refund-file');
+      const previewWrap = modal.querySelector('#admin-refund-preview');
+      const previewImg = modal.querySelector('#admin-refund-preview-img');
+      fileInput.onchange = () => {
+        const f = fileInput.files?.[0];
+        if (!f) { previewWrap.style.display = 'none'; return; }
+        previewImg.src = URL.createObjectURL(f);
+        previewWrap.style.display = 'block';
+      };
+
+      modal.querySelector('#refund-modal-submit').onclick = async () => {
+        const submitBtn = modal.querySelector('#refund-modal-submit');
+        const errBox = modal.querySelector('#admin-refund-err');
+        const note = modal.querySelector('#admin-refund-note').value.trim();
+        errBox.textContent = '';
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Đang xử lý…';
+        try {
+          let receiptUrl = '';
+          const file = fileInput.files?.[0];
+          if (file) {
+            const fd = new FormData();
+            fd.append('file', file);
+            const upResp = await fetch('/api/admin/upload-refund-receipt', { method: 'POST', credentials: 'same-origin', body: fd });
+            const upJson = await upResp.json();
+            if (!upResp.ok || !upJson.success) throw new Error(upJson.message || 'Không thể tải ảnh biên lai lên');
+            receiptUrl = upJson.data?.url || '';
+          }
+          await api(`/api/admin/orders/${orderId}/refund`, {
+            method: 'PATCH',
+            body: JSON.stringify({ action: 'COMPLETE', note, receiptUrl })
+          });
+          close();
+          await orders();
+          showAdminPopup('Đã hoàn tiền thành công', `Đơn ${orderCode} đã chuyển sang Đã hoàn tiền${receiptUrl ? ' (có đính kèm biên lai)' : ''} và đã gửi email xác nhận cho khách.`, 'success');
+        } catch (error) {
+          errBox.textContent = error.message;
+          submitBtn.disabled = false;
+          submitBtn.textContent = '✓ Xác nhận đã hoàn tiền';
+        }
+      };
+    }
+
+    document.querySelectorAll('.order-refund-complete').forEach(button => button.onclick = () => {
+      openRefundConfirmModal(button.dataset.id, button.dataset.code || '');
+    });
+    document.querySelectorAll('.order-refund-reject').forEach(button => button.onclick = async () => {
+      const code = button.dataset.code || '';
+      const note = window.prompt(`Nhập lý do từ chối yêu cầu hoàn tiền cho đơn ${code}:`);
+      if (!note || note.trim().length < 3) return;
+      button.disabled = true;
+      try {
+        await api(`/api/admin/orders/${button.dataset.id}/refund`, { method: 'PATCH', body: JSON.stringify({ action: 'REJECT', note: note.trim() }) });
+        await orders();
+        showAdminPopup('Đã từ chối yêu cầu', `Đã cập nhật trạng thái và gửi thông báo cho khách hàng.`, 'success');
+      } catch (error) {
+        button.disabled = false;
+        showAdminPopup('Không thể cập nhật', error.message);
+      }
+    });
   }
   function orderCard(order) {
     const status=String(order.status || 'PENDING').toUpperCase();
     const payStatus=String(order.payment_status || 'UNPAID').toUpperCase();
-    const payBadge=payStatus==='PAID' ? `<span class="badge-status status-completed" style="margin-right:6px;">✓ Đã thanh toán</span>` : payStatus==='REFUNDED' ? `<span class="badge-status status-cancelled" style="margin-right:6px;">Đã hoàn tiền</span>` : '';
+    const refStatus=String(order.refund_status || 'NONE').toUpperCase();
+    const payBadge=refStatus==='REQUESTED'
+      ? `<span class="badge-status" style="margin-right:6px;background:#fef3c7;color:#92400e;">⏳ Chờ hoàn tiền</span>`
+      : (payStatus==='REFUNDED' || refStatus==='COMPLETED')
+        ? `<span class="badge-status" style="margin-right:6px;background:#e0f2fe;color:#075985;">✓ Đã hoàn tiền</span>`
+        : payStatus==='PAID'
+          ? `<span class="badge-status status-completed" style="margin-right:6px;">✓ Đã thanh toán</span>`
+          : '';
     const payText=payStatus==='PAID' ? 'Đã thanh toán' : payStatus==='REFUNDED' ? 'Đã hoàn tiền' : 'Chưa thanh toán';
     const action=nextAction[status];
     const items=(order.items || []).map(item=>`<div><span>${esc(item.title)} <small>\u00d7 ${item.quantity}</small></span><b>${money(Number(item.unit_price)*Number(item.quantity))}</b></div>`).join('') || '<span>Ch\u01b0a c\u00f3 chi ti\u1ebft s\u1ea3n ph\u1ea9m.</span>';
-    return `<article class="panel admin-order-card"><header><div><span class="eyebrow">${esc(order.order_code)}</span><h3>${esc(order.customer)}</h3><small>${date(order.created_at)}</small></div><div class="admin-order-total">${payBadge}<span class="badge-status status-${status==='COMPLETED'?'completed':status==='CANCELLED'?'cancelled':'shipping'}">${orderLabels[status] || esc(status)}</span><b>${money(order.total_amount)}</b></div></header><div class="admin-order-body"><div class="admin-order-meta"><span><b>Ng\u01b0\u1eddi nh\u1eadn:</b> ${esc(order.recipient_name)}</span><span><b>S\u1ed1 \u0111i\u1ec7n tho\u1ea1i:</b> ${esc(order.recipient_phone)}</span><span><b>Thanh to\u00e1n:</b> ${esc(order.payment_method || 'COD')} (${payText})</span><span class="wide"><b>Giao t\u1edbi:</b> ${esc(order.shipping_address)}</span></div><div class="admin-order-items">${items}</div></div><footer>${action ? `<button class="btn-brand order-transition" data-id="${order.id}" data-status="${action[0]}">${action[1]} \u2192</button>` : `<span class="order-finished">${status==='COMPLETED'?'\u0110\u01a1n h\u00e0ng \u0111\u00e3 giao th\u00e0nh c\u00f4ng.':'\u0110\u01a1n h\u00e0ng \u0111\u00e3 h\u1ee7y.'}</span>`}</footer></article>`;
+
+    let refundPanel = '';
+    if (refStatus === 'REQUESTED') {
+      const amountInt = Math.round(Number(order.total_amount || 0));
+      const qrUrl = (order.refund_bank_bin && order.refund_account_no)
+        ? `https://img.vietqr.io/image/${encodeURIComponent(order.refund_bank_bin)}-${encodeURIComponent(order.refund_account_no)}-compact2.png?amount=${amountInt}&addInfo=${encodeURIComponent('HOAN TIEN ' + order.order_code)}&accountName=${encodeURIComponent(order.refund_account_name || '')}`
+        : '';
+      refundPanel = `
+        <div class="admin-refund-panel" style="margin:0 20px 16px;padding:16px;border-radius:14px;background:#fffbeb;border:1.5px solid #fcd34d;display:grid;grid-template-columns:${qrUrl ? '1fr 180px' : '1fr'};gap:16px;align-items:center;">
+          <div>
+            <div style="font-size:13px;font-weight:800;color:#92400e;margin-bottom:6px;">⏳ YÊU CẦU ĐỔI TRẢ / HOÀN TIỀN TỪ KHÁCH HÀNG</div>
+            <div style="font-size:13px;color:#374151;line-height:1.6;">
+              <div><b>Lý do:</b> ${esc(order.refund_reason || 'Không ghi rõ')}</div>
+              <div><b>Ngân hàng:</b> ${esc(order.refund_bank_name || order.refund_bank_bin || '—')}</div>
+              <div><b>Số tài khoản:</b> <code>${esc(order.refund_account_no || '—')}</code></div>
+              <div><b>Chủ tài khoản:</b> ${esc(order.refund_account_name || '—')}</div>
+              <div><b>Số tiền cần hoàn:</b> <b style="color:#C65A3A;">${money(amountInt)}</b></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+              <button type="button" class="btn-brand order-refund-complete" data-id="${order.id}" data-code="${esc(order.order_code)}" style="background:#176a45;">✓ Xác nhận đã hoàn tiền</button>
+              <button type="button" class="pill light order-refund-reject" data-id="${order.id}" data-code="${esc(order.order_code)}" style="color:#b42318;border-color:#fca5a5;">Từ chối</button>
+            </div>
+          </div>
+          ${qrUrl ? `<div style="text-align:center;background:#fff;padding:8px;border-radius:12px;border:1px solid #fde68a;"><img src="${qrUrl}" alt="VietQR hoàn tiền" style="width:160px;height:auto;border-radius:8px;display:block;margin:0 auto;"><small style="display:block;margin-top:4px;font-size:11px;color:#92400e;font-weight:600;">Quét QR để hoàn tiền</small></div>` : ''}
+        </div>
+      `;
+    } else if (refStatus === 'COMPLETED') {
+      const receiptHtml = order.refund_receipt_url
+        ? `<div style="margin-top:8px;"><a href="${esc(order.refund_receipt_url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:8px;padding:6px 10px;background:#fff;border:1px solid #a7f3d0;border-radius:10px;text-decoration:none;color:#065f46;font-weight:700;font-size:12px;"><img src="${esc(order.refund_receipt_url)}" alt="Biên lai hoàn tiền" style="width:42px;height:42px;object-fit:cover;border-radius:6px;"><span>🧾 Xem ảnh biên lai chuyển tiền ↗</span></a></div>`
+        : '';
+      refundPanel = `<div class="admin-refund-panel" style="margin:0 20px 14px;padding:12px 14px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;font-size:12.5px;color:#065f46;"><div>✓ <b>Đã hoàn tiền</b>${order.refund_account_no ? ` về ${esc(order.refund_bank_name || '')} · ${esc(order.refund_account_no)} (${esc(order.refund_account_name || '')})` : ''}. ${order.refund_note ? esc(order.refund_note) : ''}</div>${receiptHtml}</div>`;
+    }
+
+    const manualRefundBtn = (payStatus === 'PAID' && refStatus !== 'REQUESTED' && refStatus !== 'COMPLETED')
+      ? `<button type="button" class="pill light order-refund-complete" data-id="${order.id}" data-code="${esc(order.order_code)}" style="color:#92400e;border-color:#fcd34d;background:#fffbeb;">↺ Hoàn tiền đơn này</button>`
+      : '';
+
+    return `<article class="panel admin-order-card"><header><div><span class="eyebrow">${esc(order.order_code)}</span><h3>${esc(order.customer)}</h3><small>${date(order.created_at)}</small></div><div class="admin-order-total">${payBadge}<span class="badge-status status-${status==='COMPLETED'?'completed':status==='CANCELLED'?'cancelled':'shipping'}">${orderLabels[status] || esc(status)}</span><b>${money(order.total_amount)}</b></div></header><div class="admin-order-body"><div class="admin-order-meta"><span><b>Ng\u01b0\u1eddi nh\u1eadn:</b> ${esc(order.recipient_name)}</span><span><b>S\u1ed1 \u0111i\u1ec7n tho\u1ea1i:</b> ${esc(order.recipient_phone)}</span><span><b>Thanh to\u00e1n:</b> ${esc(order.payment_method || 'COD')} (${payText})</span><span class="wide"><b>Giao t\u1edbi:</b> ${esc(order.shipping_address)}</span></div><div class="admin-order-items">${items}</div></div>${refundPanel}<footer><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${action ? `<button class="btn-brand order-transition" data-id="${order.id}" data-status="${action[0]}">${action[1]} \u2192</button>` : `<span class="order-finished">${status==='COMPLETED'?'\u0110\u01a1n h\u00e0ng \u0111\u00e3 giao th\u00e0nh c\u00f4ng.':'\u0110\u01a1n h\u00e0ng \u0111\u00e3 h\u1ee7y.'}</span>`}${manualRefundBtn}</div></footer></article>`;
   }
 
   const slugify = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\u0111/g,'d').replace(/\u0110/g,'D').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
@@ -1949,26 +2089,27 @@
   }
   boot();
 
-  // Dynamic VietQR / Custom QR configuration panel inside /admin/account
+  // Dynamic VietQR / Custom QR configuration + Supported Banks panel inside /admin/account
   async function injectPaymentQrPanel() {
     if (currentModule !== 'account') return;
     const viewEl = root.querySelector('#admin-view');
     if (!viewEl || viewEl.querySelector('#admin-qr-config-card')) return;
     let cfg = { bankCode: 'MB', bankName: 'MB Bank (Ngân hàng Quân Đội)', accountNumber: '0987654321', accountName: 'TRAM SACH KLTN', customQrUrl: '' };
+    let banks = [];
     try { cfg = await api('/api/payment-config'); } catch (_) {}
-    const banks = [
-      ['MB', 'MB Bank (Ngân hàng Quân Đội)'],
-      ['VCB', 'Vietcombank'],
-      ['TCB', 'Techcombank'],
-      ['ACB', 'ACB (Ngân hàng Á Châu)'],
-      ['BIDV', 'BIDV'],
-      ['ICB', 'VietinBank'],
-      ['VPB', 'VPBank'],
-      ['TPB', 'TPBank'],
-      ['MSB', 'MSB'],
-      ['OCB', 'OCB']
-    ];
-    const bankOpts = banks.map(([code, label]) => `<option value="${code}" ${cfg.bankCode === code ? 'selected' : ''}>${code} - ${label}</option>`).join('');
+    try { banks = await api('/api/banks'); } catch (_) {}
+    if (!Array.isArray(banks) || !banks.length) {
+      banks = [
+        { id: 0, bank_code: 'MB', bank_name: 'MB Bank (Ngân hàng Quân Đội)' },
+        { id: 0, bank_code: 'VCB', bank_name: 'Vietcombank' },
+        { id: 0, bank_code: 'TCB', bank_name: 'Techcombank' }
+      ];
+    }
+
+    const renderBankOptions = (selectedCode) => banks
+      .map(b => `<option value="${esc(b.bank_code)}" ${selectedCode === b.bank_code ? 'selected' : ''}>${esc(b.bank_code)} - ${esc(b.bank_name)}</option>`)
+      .join('');
+
     const card = document.createElement('section');
     card.id = 'admin-qr-config-card';
     card.className = 'panel form-card';
@@ -1978,7 +2119,7 @@
       <p style="margin:0 0 18px;color:#5a6b63;font-size:13px;">Chọn ngân hàng, nhập số tài khoản hoặc tải ảnh QR riêng. Mã QR xem trước cập nhật tự động.</p>
       <div style="display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:24px;align-items:start;">
         <form id="admin-qr-config-form" class="row g-3">
-          <label class="col-md-5">Ngân hàng<select name="bankCode">${bankOpts}</select></label>
+          <label class="col-md-5">Ngân hàng<select name="bankCode">${renderBankOptions(cfg.bankCode)}</select></label>
           <label class="col-md-7">Tên ngân hàng hiển thị<input name="bankName" value="${esc(cfg.bankName || '')}" placeholder="MB Bank (Ngân hàng Quân Đội)"></label>
           <label class="col-md-6">Số tài khoản<input name="accountNumber" value="${esc(cfg.accountNumber || '')}" required></label>
           <label class="col-md-6">Tên chủ tài khoản (không dấu)<input name="accountName" value="${esc(cfg.accountName || '')}" required></label>
@@ -1997,11 +2138,84 @@
     `;
     viewEl.appendChild(card);
 
+    // Supported Banks Management Card (used by both VietQR config & Customer Refund form)
+    const bankCard = document.createElement('section');
+    bankCard.id = 'admin-banks-manager-card';
+    bankCard.className = 'panel form-card';
+    bankCard.style.marginTop = '20px';
+    bankCard.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px;">
+        <h3 style="margin:0;">Danh sách Ngân hàng hỗ trợ (VietQR &amp; Hoàn tiền)</h3>
+        <span id="admin-banks-count" style="font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;background:#eef5f0;color:#1F3D2E;"></span>
+      </div>
+      <p style="margin:0 0 16px;color:#5a6b63;font-size:13px;">Thêm hoặc xóa ngân hàng hiển thị trong mục cấu hình QR và form nhận hoàn tiền của khách hàng.</p>
+      <form id="admin-add-bank-form" class="admin-bank-add-row">
+        <label>Mã ngân hàng / BIN VietQR *<input name="bankCode" placeholder="VD: NAMABANK, ABB, 970428" required></label>
+        <label>Tên ngân hàng hiển thị *<input name="bankName" placeholder="VD: Nam A Bank" required></label>
+        <button type="submit" class="btn-brand admin-bank-submit">+ Thêm ngân hàng</button>
+      </form>
+      <div id="admin-bank-msg" style="font-size:13px;font-weight:600;margin-bottom:10px;"></div>
+      <div id="admin-banks-chips" class="admin-bank-grid"></div>
+    `;
+    viewEl.appendChild(bankCard);
+
     const form = card.querySelector('#admin-qr-config-form');
     const previewImg = card.querySelector('#admin-qr-preview-img');
     const msg = card.querySelector('#admin-qr-save-msg');
     const bankSelect = form.querySelector('select[name="bankCode"]');
     const bankNameInput = form.querySelector('input[name="bankName"]');
+    const chipsWrap = bankCard.querySelector('#admin-banks-chips');
+    const bankCountEl = bankCard.querySelector('#admin-banks-count');
+    const bankMsg = bankCard.querySelector('#admin-bank-msg');
+
+    const renderBankChips = () => {
+      if (bankCountEl) bankCountEl.textContent = `${banks.length} ngân hàng`;
+      chipsWrap.innerHTML = banks.map(b => `
+        <div class="admin-bank-item">
+          <span class="admin-bank-code">${esc(b.bank_code)}</span>
+          <span class="admin-bank-name" title="${esc(b.bank_name)}">${esc(b.bank_name)}</span>
+          ${b.id ? `<button type="button" class="admin-del-bank" data-id="${b.id}" data-name="${esc(b.bank_name)}" title="Xóa ngân hàng" aria-label="Xóa ${esc(b.bank_name)}">✕</button>` : ''}
+        </div>
+      `).join('');
+      chipsWrap.querySelectorAll('.admin-del-bank').forEach(btn => {
+        btn.onclick = async () => {
+          if (!window.confirm(`Xóa ngân hàng "${btn.dataset.name}" khỏi danh sách?`)) return;
+          try {
+            await api(`/api/admin/banks/${btn.dataset.id}`, { method: 'DELETE' });
+            banks = await api('/api/banks');
+            const currentVal = bankSelect.value;
+            bankSelect.innerHTML = renderBankOptions(currentVal);
+            renderBankChips();
+            bankMsg.style.color = '#176a45';
+            bankMsg.textContent = `✓ Đã xóa ngân hàng ${btn.dataset.name}.`;
+          } catch (err) {
+            bankMsg.style.color = '#b7462c';
+            bankMsg.textContent = err.message;
+          }
+        };
+      });
+    };
+    renderBankChips();
+
+    bankCard.querySelector('#admin-add-bank-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.currentTarget;
+      const d = Object.fromEntries(new FormData(f));
+      bankMsg.textContent = '';
+      try {
+        await api('/api/admin/banks', { method: 'POST', body: JSON.stringify(d) });
+        banks = await api('/api/banks');
+        const currentVal = bankSelect.value;
+        bankSelect.innerHTML = renderBankOptions(currentVal);
+        renderBankChips();
+        f.reset();
+        bankMsg.style.color = '#176a45';
+        bankMsg.textContent = `✓ Đã thêm ngân hàng ${d.bankName} (${String(d.bankCode || '').toUpperCase()})!`;
+      } catch (err) {
+        bankMsg.style.color = '#b7462c';
+        bankMsg.textContent = err.message || 'Không thể thêm ngân hàng.';
+      }
+    };
 
     const updatePreview = () => {
       const d = Object.fromEntries(new FormData(form));
@@ -2013,8 +2227,8 @@
     updatePreview();
 
     bankSelect.onchange = () => {
-      const found = banks.find(([c]) => c === bankSelect.value);
-      if (found) bankNameInput.value = found[1];
+      const found = banks.find(b => b.bank_code === bankSelect.value);
+      if (found) bankNameInput.value = found.bank_name;
       updatePreview();
     };
     form.addEventListener('input', updatePreview);

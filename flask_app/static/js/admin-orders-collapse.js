@@ -190,6 +190,8 @@
     const shipCount = rows.filter(r => r.status === 'SHIPPING').length;
     const doneCount = rows.filter(r => r.status === 'COMPLETED').length;
     const cancelCount = rows.filter(r => r.status === 'CANCELLED').length;
+    const refundPendingCount = rows.filter(r => String(r.refund_status || 'NONE').toUpperCase() === 'REQUESTED').length;
+    const refundDoneCount = rows.filter(r => String(r.payment_status || '').toUpperCase() === 'REFUNDED' || String(r.refund_status || 'NONE').toUpperCase() === 'COMPLETED').length;
 
     list.insertAdjacentHTML('beforebegin', `
       <div class="admin-order-tools" style="background:#fff;border-radius:14px;padding:16px;border:1px solid rgba(17,41,31,0.08);margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,0.02);">
@@ -200,6 +202,8 @@
           <button data-status="PREPARING">Chuẩn bị (${prepCount})</button>
           <button data-status="SHIPPING">Đang giao (${shipCount})</button>
           <button data-status="COMPLETED">Hoàn thành (${doneCount})</button>
+          <button data-status="REFUND_PENDING" style="${refundPendingCount ? 'border-color:#f59e0b;color:#92400e;font-weight:700;' : ''}">⏳ Chờ hoàn tiền (${refundPendingCount})</button>
+          <button data-status="REFUNDED">✓ Đã hoàn tiền (${refundDoneCount})</button>
           <button data-status="CANCELLED">Đã hủy (${cancelCount})</button>
         </div>
       </div>
@@ -210,12 +214,16 @@
       const query = (document.querySelector('#order-search')?.value || '').trim().toLowerCase();
       document.querySelectorAll('.admin-order-card').forEach(card => {
         const status = String(card.dataset.orderStatus || 'PENDING').toUpperCase();
+        const refundStatus = String(card.dataset.refundStatus || 'NONE').toUpperCase();
+        const paymentStatus = String(card.dataset.paymentStatus || 'UNPAID').toUpperCase();
         let matchesStatus = false;
         if (active === 'ALL') matchesStatus = true;
         else if (active === 'PENDING') matchesStatus = (status === 'PENDING');
         else if (active === 'PREPARING') matchesStatus = (status === 'PREPARING' || status === 'CONFIRMED');
         else if (active === 'SHIPPING') matchesStatus = (status === 'SHIPPING');
         else if (active === 'COMPLETED') matchesStatus = (status === 'COMPLETED');
+        else if (active === 'REFUND_PENDING') matchesStatus = (refundStatus === 'REQUESTED');
+        else if (active === 'REFUNDED') matchesStatus = (paymentStatus === 'REFUNDED' || refundStatus === 'COMPLETED');
         else if (active === 'CANCELLED') matchesStatus = (status === 'CANCELLED');
 
         const cardText = card.textContent.toLowerCase();
@@ -246,6 +254,8 @@
 
       card.dataset.collapsible = 'true';
       card.dataset.orderStatus = String(order.status || 'PENDING').toUpperCase();
+      card.dataset.refundStatus = String(order.refund_status || 'NONE').toUpperCase();
+      card.dataset.paymentStatus = String(order.payment_status || 'UNPAID').toUpperCase();
 
       const details = document.createElement('div');
       details.className = 'admin-order-details';

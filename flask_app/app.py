@@ -149,13 +149,13 @@ def add_restored_admin_assets(response):
         elif request.path in ("/books", "/categories"):
             extra_scripts = '<script src="/static/js/storefront-sync.js"></script><script src="/static/js/storefront-catalog.js?v=20260924-1"></script><script src="/static/js/openlibrary-client.js"></script>'
         elif request.path == "/orders":
-            extra_scripts = '<script src="/static/js/orders-experience.js?v=20261228-redesign"></script>'
+            extra_scripts = '<script src="/static/js/orders-experience.js?v=20261228-refund"></script>'
         elif request.path == "/account":
             extra_scripts = '<script src="/static/js/account-experience.js"></script><script src="/static/js/account-addresses.js"></script><script src="/static/js/storefront-sync.js"></script>'
         elif request.path == "/checkout":
             extra_scripts = '<script src="/static/js/checkout.js?v=20261223-qr-layout"></script><script src="/static/js/checkout-coupon.js?v=20261223-005"></script><script src="/static/js/storefront-sync.js"></script>'
         elif admin_workspace:
-            extra_scripts = '<script src="/static/js/admin-shell.js?v=20261223-001"></script><script src="/static/js/admin-shell-edit.js?v=20261006-002"></script><script src="/static/js/admin-book-fields.js"></script><script src="/static/js/admin-coupon-picker.js?v=20260914-3"></script><script src="/static/js/admin-cover-upload.js"></script>'
+            extra_scripts = '<script src="/static/js/admin-shell.js?v=20261228-refund"></script><script src="/static/js/admin-shell-edit.js?v=20261006-002"></script><script src="/static/js/admin-book-fields.js"></script><script src="/static/js/admin-coupon-picker.js?v=20260914-3"></script><script src="/static/js/admin-cover-upload.js"></script>'
         else:
             extra_scripts = ''
         response.set_data(html.replace("</body>", extra_scripts + "</body>"))
@@ -282,7 +282,21 @@ def ensure_order_workflow_fields():
     try:
         with con.cursor() as cur:
             cur.execute("SHOW COLUMNS FROM external_orders");existing={row["Field"] for row in cur.fetchall()}
-            fields={"payment_status":"ENUM('UNPAID','PAID','REFUNDED') NOT NULL DEFAULT 'UNPAID'","shipping_carrier":"VARCHAR(120) NULL","tracking_code":"VARCHAR(120) NULL"}
+            fields={
+                "payment_status":"ENUM('UNPAID','PAID','REFUNDED') NOT NULL DEFAULT 'UNPAID'",
+                "shipping_carrier":"VARCHAR(120) NULL",
+                "tracking_code":"VARCHAR(120) NULL",
+                "refund_status":"ENUM('NONE','REQUESTED','COMPLETED','REJECTED') NOT NULL DEFAULT 'NONE'",
+                "refund_reason":"VARCHAR(500) NULL",
+                "refund_bank_bin":"VARCHAR(30) NULL",
+                "refund_bank_name":"VARCHAR(120) NULL",
+                "refund_account_no":"VARCHAR(60) NULL",
+                "refund_account_name":"VARCHAR(120) NULL",
+                "refund_requested_at":"TIMESTAMP NULL",
+                "refund_completed_at":"TIMESTAMP NULL",
+                "refund_note":"VARCHAR(500) NULL",
+                "refund_receipt_url":"VARCHAR(500) NULL",
+            }
             for name,definition in fields.items():
                 if name not in existing:cur.execute(f"ALTER TABLE external_orders ADD COLUMN {name} {definition}")
             cur.execute("""CREATE TABLE IF NOT EXISTS external_order_status_history (
@@ -299,6 +313,50 @@ def ensure_order_workflow_fields():
     finally:con.close()
 
 ensure_order_workflow_fields()
+
+DEFAULT_SUPPORTED_BANKS = [
+    ("VCB", "Vietcombank"),
+    ("MB", "MB Bank (Ngân hàng Quân Đội)"),
+    ("TCB", "Techcombank"),
+    ("BIDV", "BIDV"),
+    ("ICB", "VietinBank"),
+    ("ACB", "ACB (Ngân hàng Á Châu)"),
+    ("VPB", "VPBank"),
+    ("TPB", "TPBank"),
+    ("STB", "Sacombank"),
+    ("VBA", "Agribank"),
+    ("HDB", "HDBank"),
+    ("VIB", "VIB"),
+    ("MSB", "MSB"),
+    ("OCB", "OCB"),
+    ("SHB", "SHB"),
+    ("EIB", "Eximbank"),
+    ("LPB", "LPBank"),
+    ("CAKE", "Cake by VPBank"),
+    ("TIMO", "Timo by BVBank"),
+]
+
+def ensure_supported_banks_table():
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("""CREATE TABLE IF NOT EXISTS supported_banks (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                bank_code VARCHAR(30) NOT NULL UNIQUE,
+                bank_name VARCHAR(120) NOT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB""")
+            cur.execute("SELECT COUNT(*) AS cnt FROM supported_banks")
+            if int(cur.fetchone()["cnt"] or 0) == 0:
+                cur.executemany(
+                    "INSERT IGNORE INTO supported_banks(bank_code, bank_name) VALUES(%s, %s)",
+                    DEFAULT_SUPPORTED_BANKS,
+                )
+        con.commit()
+    finally:
+        con.close()
+
+ensure_supported_banks_table()
 
 def ensure_cart_selection_field():
     con=db()
@@ -1905,16 +1963,50 @@ def my_orders():
         return jsonify(success=True,data=result)
     finally: con.close()
 
+def send_store_email(to_email, subject, body_text):
+    """Best-effort SMTP sender using .env config."""
+    host = os.getenv("SMTP_HOST")
+    sender = os.getenv("SMTP_FROM") or os.getenv("SMTP_USER")
+    if not (host and sender and to_email):
+        return False
+    sender_name = os.getenv("SMTP_FROM_NAME") or "Trạm Sách"
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = formataddr((sender_name, sender))
+    msg["To"] = to_email
+    msg.set_content(body_text)
+    try:
+        with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=15) as smtp:
+            if os.getenv("SMTP_TLS", "true").lower() == "true":
+                smtp.starttls()
+            if os.getenv("SMTP_USER"):
+                smtp.login(os.getenv("SMTP_USER"), os.getenv("SMTP_PASSWORD", ""))
+            smtp.send_message(msg)
+        return True
+    except Exception:
+        return False
+
 @app.patch("/api/orders/<int:order_id>/cancel")
 @api_user()
 def cancel_my_order(order_id):
     """Customers may only cancel an order before an administrator confirms it."""
+    data = request.get_json(silent=True) or {}
+    reason = str(data.get("reason") or "Khách hàng đã hủy đơn").strip()[:450]
     con=db()
     try:
         with con.cursor() as cur:
-            cur.execute("SELECT order_code,status FROM external_orders WHERE id=%s AND user_id=%s FOR UPDATE",(order_id,session["user_id"]));order=cur.fetchone()
+            cur.execute("SELECT order_code,status,payment_status,total_amount FROM external_orders WHERE id=%s AND user_id=%s FOR UPDATE",(order_id,session["user_id"]));order=cur.fetchone()
             if not order:return jsonify(success=False,message="Không tìm thấy đơn hàng"),404
             if str(order["status"]).upper()!="PENDING":return jsonify(success=False,message="Chỉ có thể hủy đơn đang chờ xác nhận"),422
+
+            is_paid = str(order.get("payment_status") or "UNPAID").upper() == "PAID"
+            bank_bin = str(data.get("refundBankBin") or "").strip().upper()[:30]
+            bank_name = str(data.get("refundBankName") or "").strip()[:120]
+            acc_no = re.sub(r"[^0-9A-Za-z]", "", str(data.get("refundAccountNo") or ""))[:60]
+            acc_name = str(data.get("refundAccountName") or "").strip().upper()[:120]
+            if is_paid and (not bank_bin or not acc_no or not acc_name):
+                return jsonify(success=False,message="Đơn hàng đã thanh toán, vui lòng nhập đầy đủ Ngân hàng, Số tài khoản và Tên chủ tài khoản để nhận hoàn tiền."),422
+
             cur.execute("SELECT work_id,quantity FROM external_order_items WHERE order_id=%s",(order_id,))
             for item in cur.fetchall():
                 cur.execute("SELECT stock_quantity FROM external_book_inventory WHERE work_id=%s FOR UPDATE",(item["work_id"],));stock=cur.fetchone();before=stock["stock_quantity"] if stock else 0;after=before+item["quantity"]
@@ -1926,12 +2018,241 @@ def cancel_my_order(order_id):
                 if usage:
                     cur.execute("DELETE FROM external_coupon_usages WHERE id=%s",(usage["id"],))
                     cur.execute("UPDATE coupons SET used_count=GREATEST(0,used_count-1) WHERE id=%s",(order_coupon["coupon_id"],))
-            cur.execute("UPDATE external_orders SET status='CANCELLED' WHERE id=%s",(order_id,))
-            cur.execute("INSERT INTO external_order_status_history(order_id,status,note,changed_by) VALUES(%s,'CANCELLED','Khách hàng đã hủy đơn',%s)",(order_id,session["user_id"]))
-        con.commit();return jsonify(success=True)
+
+            if is_paid:
+                cur.execute("""
+                    UPDATE external_orders
+                    SET status='CANCELLED',
+                        refund_status='REQUESTED',
+                        refund_reason=%s,
+                        refund_bank_bin=%s,
+                        refund_bank_name=%s,
+                        refund_account_no=%s,
+                        refund_account_name=%s,
+                        refund_requested_at=NOW()
+                    WHERE id=%s
+                """, (reason, bank_bin, bank_name or bank_bin, acc_no, acc_name, order_id))
+                note = f"Khách hàng hủy đơn đã thanh toán ({reason}). Yêu cầu hoàn tiền về {bank_name or bank_bin} - {acc_no} ({acc_name})."
+            else:
+                cur.execute("UPDATE external_orders SET status='CANCELLED' WHERE id=%s",(order_id,))
+                note = f"Khách hàng đã hủy đơn ({reason})"
+            cur.execute("INSERT INTO external_order_status_history(order_id,status,note,changed_by) VALUES(%s,'CANCELLED',%s,%s)",(order_id,note[:500],session["user_id"]))
+        con.commit();return jsonify(success=True, data={"refund_requested": is_paid})
     except Exception:
         con.rollback();raise
     finally:con.close()
+
+@app.post("/api/orders/<int:order_id>/refund-request")
+@api_user()
+def request_order_refund(order_id):
+    """Allow customers to request return/refund for paid or recently delivered orders."""
+    data = request.get_json(silent=True) or {}
+    reason = str(data.get("reason") or "").strip()[:450]
+    bank_bin = str(data.get("refundBankBin") or "").strip().upper()[:30]
+    bank_name = str(data.get("refundBankName") or "").strip()[:120]
+    acc_no = re.sub(r"[^0-9A-Za-z]", "", str(data.get("refundAccountNo") or ""))[:60]
+    acc_name = str(data.get("refundAccountName") or "").strip().upper()[:120]
+    if len(reason) < 3:
+        return jsonify(success=False, message="Vui lòng nhập lý do đổi trả / hoàn tiền."), 422
+    if not bank_bin or not acc_no or not acc_name:
+        return jsonify(success=False, message="Vui lòng nhập đầy đủ Ngân hàng, Số tài khoản và Tên chủ tài khoản nhận hoàn tiền."), 422
+
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("""
+                SELECT id, order_code, status, payment_status, COALESCE(refund_status,'NONE') AS refund_status,
+                       total_amount, created_at
+                FROM external_orders
+                WHERE id=%s AND user_id=%s FOR UPDATE
+            """, (order_id, session["user_id"]))
+            order = cur.fetchone()
+            if not order:
+                return jsonify(success=False, message="Không tìm thấy đơn hàng."), 404
+            status = str(order["status"]).upper()
+            pay_status = str(order.get("payment_status") or "UNPAID").upper()
+            ref_status = str(order.get("refund_status") or "NONE").upper()
+            if pay_status == "REFUNDED" or ref_status == "COMPLETED":
+                return jsonify(success=False, message="Đơn hàng này đã được hoàn tiền trước đó."), 422
+            if ref_status == "REQUESTED":
+                return jsonify(success=False, message="Yêu cầu hoàn tiền của đơn hàng này đang chờ quản trị viên xử lý."), 422
+            if status not in ("COMPLETED", "CANCELLED") and pay_status != "PAID":
+                return jsonify(success=False, message="Chỉ có thể yêu cầu đổi trả / hoàn tiền cho đơn đã giao hoặc đơn đã thanh toán."), 422
+
+            cur.execute("""
+                UPDATE external_orders
+                SET refund_status='REQUESTED',
+                    refund_reason=%s,
+                    refund_bank_bin=%s,
+                    refund_bank_name=%s,
+                    refund_account_no=%s,
+                    refund_account_name=%s,
+                    refund_requested_at=NOW(),
+                    refund_note=NULL
+                WHERE id=%s
+            """, (reason, bank_bin, bank_name or bank_bin, acc_no, acc_name, order_id))
+            note = f"Khách yêu cầu đổi trả / hoàn tiền ({reason}). Tài khoản nhận: {bank_name or bank_bin} - {acc_no} ({acc_name})."
+            cur.execute(
+                "INSERT INTO external_order_status_history(order_id,status,note,changed_by) VALUES(%s,%s,%s,%s)",
+                (order_id, status, note[:500], session["user_id"])
+            )
+        con.commit()
+        return jsonify(success=True, message="Đã gửi yêu cầu đổi trả / hoàn tiền. Quản trị viên sẽ xử lý trong thời gian sớm nhất.")
+    except Exception:
+        con.rollback(); raise
+    finally:
+        con.close()
+
+@app.get("/api/banks")
+def public_supported_banks():
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("SELECT id, bank_code, bank_name FROM supported_banks ORDER BY bank_name ASC")
+            rows = cur.fetchall()
+        return jsonify(success=True, data=rows)
+    finally:
+        con.close()
+
+@app.post("/api/admin/banks")
+@api_user("ADMIN")
+def admin_add_supported_bank():
+    data = request.get_json(silent=True) or {}
+    bank_code = re.sub(r"[^A-Za-z0-9]", "", str(data.get("bankCode") or "")).upper()[:30]
+    bank_name = str(data.get("bankName") or "").strip()[:120]
+    if len(bank_code) < 2 or len(bank_name) < 2:
+        return jsonify(success=False, message="Vui lòng nhập đầy đủ Mã ngân hàng (VD: VCB, MB, NAMABANK) và Tên ngân hàng."), 422
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("SELECT id FROM supported_banks WHERE bank_code=%s", (bank_code,))
+            if cur.fetchone():
+                return jsonify(success=False, message=f"Mã ngân hàng {bank_code} đã tồn tại."), 409
+            cur.execute("INSERT INTO supported_banks(bank_code, bank_name) VALUES(%s, %s)", (bank_code, bank_name))
+            new_id = cur.lastrowid
+        con.commit()
+        return jsonify(success=True, data={"id": new_id, "bank_code": bank_code, "bank_name": bank_name}), 201
+    finally:
+        con.close()
+
+@app.delete("/api/admin/banks/<int:bank_id>")
+@api_user("ADMIN")
+def admin_delete_supported_bank(bank_id):
+    con = db()
+    try:
+        with con.cursor() as cur:
+            cur.execute("DELETE FROM supported_banks WHERE id=%s", (bank_id,))
+            if not cur.rowcount:
+                return jsonify(success=False, message="Không tìm thấy ngân hàng."), 404
+        con.commit()
+        return jsonify(success=True)
+    finally:
+        con.close()
+
+@app.post("/api/admin/upload-refund-receipt")
+@api_user("ADMIN")
+def admin_upload_refund_receipt():
+    file = request.files.get("file")
+    if not file or not file.filename:
+        return jsonify(success=False, message="Vui lòng chọn ảnh biên lai chuyển tiền."), 400
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in ("png", "jpg", "jpeg", "webp"):
+        return jsonify(success=False, message="Chỉ hỗ trợ file ảnh PNG, JPG, JPEG, WEBP."), 400
+    receipt_dir = Path(app.static_folder) / "uploads" / "refunds"
+    receipt_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"receipt_{uuid.uuid4().hex[:12]}.{ext}"
+    file.save(receipt_dir / filename)
+    return jsonify(success=True, data={"url": f"/static/uploads/refunds/{filename}"})
+
+@app.patch("/api/admin/orders/<int:order_id>/refund")
+@api_user("ADMIN")
+def admin_process_order_refund(order_id):
+    """Admin completes (after scanning VietQR) or rejects a refund request."""
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action") or "").upper()
+    note = str(data.get("note") or "").strip()[:450]
+    receipt_url = str(data.get("receiptUrl") or "").strip()[:500] or None
+    if receipt_url and not receipt_url.startswith("/static/uploads/refunds/"):
+        receipt_url = None
+    if action not in ("COMPLETE", "REJECT"):
+        return jsonify(success=False, message="Thao tác hoàn tiền không hợp lệ."), 422
+    if action == "REJECT" and len(note) < 3:
+        return jsonify(success=False, message="Vui lòng nhập lý do từ chối hoàn tiền."), 422
+
+    con = db()
+    customer_email = None
+    customer_name = None
+    order_code = None
+    total_amount = 0
+    try:
+        with con.cursor() as cur:
+            cur.execute("""
+                SELECT o.id, o.order_code, o.status, o.payment_status, COALESCE(o.refund_status,'NONE') AS refund_status,
+                       o.total_amount, o.refund_bank_name, o.refund_account_no, o.refund_account_name,
+                       u.email AS customer_email, u.full_name AS customer_name
+                FROM external_orders o
+                JOIN users u ON u.id = o.user_id
+                WHERE o.id=%s FOR UPDATE
+            """, (order_id,))
+            order = cur.fetchone()
+            if not order:
+                return jsonify(success=False, message="Không tìm thấy đơn hàng."), 404
+            customer_email = order["customer_email"]
+            customer_name = order["customer_name"]
+            order_code = order["order_code"]
+            total_amount = int(round(float(order["total_amount"] or 0)))
+
+            if action == "COMPLETE":
+                if str(order["status"]).upper() != "CANCELLED":
+                    cur.execute("SELECT work_id,quantity FROM external_order_items WHERE order_id=%s", (order_id,))
+                    for item in cur.fetchall():
+                        cur.execute("SELECT stock_quantity FROM external_book_inventory WHERE work_id=%s FOR UPDATE", (item["work_id"],))
+                        stock = cur.fetchone()
+                        before = stock["stock_quantity"] if stock else 0
+                        after = before + item["quantity"]
+                        cur.execute("UPDATE external_book_inventory SET stock_quantity=%s,sold_count=GREATEST(0,sold_count-%s) WHERE work_id=%s", (after, item["quantity"], item["work_id"]))
+                        cur.execute("INSERT INTO external_inventory_transactions(work_id,transaction_type,quantity_change,quantity_before,quantity_after,reference_code,reason,created_by) VALUES(%s,'CANCEL_RETURN',%s,%s,%s,%s,'Hoàn kho do đổi trả / hoàn tiền',%s)", (item["work_id"], item["quantity"], before, after, order_code, session["user_id"]))
+                cur.execute("""
+                    UPDATE external_orders
+                    SET status='CANCELLED',
+                        payment_status='REFUNDED',
+                        refund_status='COMPLETED',
+                        refund_completed_at=NOW(),
+                        refund_note=%s,
+                        refund_receipt_url=COALESCE(%s, refund_receipt_url)
+                    WHERE id=%s
+                """, (note or "Đã chuyển khoản hoàn tiền qua ngân hàng", receipt_url, order_id))
+                hist_note = f"Quản trị viên đã hoàn tiền {total_amount:,}đ về {order.get('refund_bank_name') or ''} {order.get('refund_account_no') or ''}. {note}".strip()
+                cur.execute("INSERT INTO external_order_status_history(order_id,status,note,changed_by) VALUES(%s,'CANCELLED',%s,%s)", (order_id, hist_note[:500], session["user_id"]))
+            else:
+                cur.execute("""
+                    UPDATE external_orders
+                    SET refund_status='REJECTED',
+                        refund_note=%s
+                    WHERE id=%s
+                """, (note, order_id))
+                cur.execute("INSERT INTO external_order_status_history(order_id,status,note,changed_by) VALUES(%s,%s,%s,%s)", (order_id, order["status"], f"Từ chối yêu cầu hoàn tiền: {note}"[:500], session["user_id"]))
+        con.commit()
+    except Exception:
+        con.rollback(); raise
+    finally:
+        con.close()
+
+    if customer_email:
+        if action == "COMPLETE":
+            receipt_hint = "\nẢnh biên lai chuyển tiền đã được đính kèm trong mục Đơn hàng của bạn trên Trạm Sách." if receipt_url else ""
+            send_store_email(
+                customer_email,
+                f"[Trạm Sách] Đã hoàn tiền đơn hàng {order_code}",
+                f"Xin chào {customer_name},\n\nTrạm Sách đã hoàn tất chuyển khoản hoàn tiền {total_amount:,}đ cho đơn hàng {order_code}.\nGhi chú: {note or 'Đã chuyển khoản hoàn tiền qua ngân hàng'}.{receipt_hint}\n\nVui lòng kiểm tra tài khoản ngân hàng của bạn. Nếu cần hỗ trợ thêm, hãy phản hồi email này.\n\nTrân trọng,\nTrạm Sách"
+            )
+        else:
+            send_store_email(
+                customer_email,
+                f"[Trạm Sách] Cập nhật yêu cầu hoàn tiền đơn hàng {order_code}",
+                f"Xin chào {customer_name},\n\nYêu cầu đổi trả / hoàn tiền cho đơn hàng {order_code} hiện chưa được duyệt.\nLý do: {note}\n\nNếu cần trao đổi thêm, bạn vui lòng liên hệ admintramsach@gmail.com.\n\nTrân trọng,\nTrạm Sách"
+            )
+    return jsonify(success=True, message="Đã xác nhận hoàn tiền thành công." if action == "COMPLETE" else "Đã từ chối yêu cầu hoàn tiền.")
 
 def validate_coupon(cur,code,items,user_id):
     code=str(code or "").strip().upper()
